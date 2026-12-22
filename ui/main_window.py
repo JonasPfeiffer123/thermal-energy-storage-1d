@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import sys
 from pathlib import Path
 from typing import ClassVar
@@ -35,7 +36,7 @@ from thermal_energy_storage_model import StorageConfig, ThermalStorage1D
 from ui.config_panel import ConfigPanel
 from ui.plots_widget import PlotsWidget
 from ui.sim_control import SimControlWidget
-from ui.simulation_worker import SimPhase, SimulationWorker
+from ui.simulation_worker import SimPhase, SimulationWorker, loop_quantities
 from ui.viz3d_widget import Tank3DWidget
 
 
@@ -58,11 +59,13 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self._storage: ThermalStorage1D | None = None
+        # Storage of the current / last run: the configuration panel may
+        # change while results are displayed and exported.
+        self._run_storage: ThermalStorage1D | None = None
         self._worker: SimulationWorker | None = None
         self._current_config: StorageConfig | None = None
 
         # History data for export
-        self._history_times: list[float] = []
         self._history_states: list = []
         self._history_outputs: list = []
 
@@ -391,11 +394,16 @@ class MainWindow(QMainWindow):
         except Exception:
             self._set_status("Configuration loaded")
 
-    def _build_port_list(self, config: StorageConfig) -> list[dict]:
-        """Build port list for 3D visualisation."""
-        H = config.height
+    def _build_port_list(self, config: StorageConfig, active=()) -> list[dict]:
+        """
+        Build port list for 3D visualisation.
+
+        Ports in ``active`` are drawn at their actual height, the others at
+        their default position.
+        """
+        z_active = {p.label: p.z for p in active}
         return [
-            {**p, "z": p["z_frac"] * H}
+            {**p, "z": z_active.get(p["type"], p["z_frac"] * config.height)}
             for p in self._DEFAULT_PORTS
         ]
 
@@ -415,7 +423,6 @@ class MainWindow(QMainWindow):
             return
 
         # Reset history and buffered 3D data
-        self._history_times.clear()
         self._history_states.clear()
         self._history_outputs.clear()
         self._plots.clear()
@@ -432,6 +439,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Model error", str(exc))
             self._sim_ctrl.on_simulation_stopped()
             return
+        self._run_storage = self._storage
 
         # Start worker
         update_n = self._sim_ctrl.get_update_every_n()
@@ -462,26 +470,31 @@ class MainWindow(QMainWindow):
 
     def _stop_simulation(self):
         """Stop the simulation."""
-        if self._worker:
-            self._worker.stop()
-        self._viz3d_timer.stop()
-        self._flush_3d_update()
-        self._sim_ctrl.on_simulation_stopped()
-        self._set_status("Simulation stopped")
+        if self._worker is None or not self._worker.isRunning():
+            return   # nothing to stop; the end of the run is already reported
+        # The worker ends its current step and then emits simulation_finished
+        self._worker.stop()
+        self._sim_ctrl.on_simulation_stopping()
+        self._set_status("Stopping simulation …")
 
     # ------------------------------------------------------------------
     # Worker signals
     # ------------------------------------------------------------------
 
-    def _on_step(self, time_s: float, state, outputs):
+    def _soc(self, state) -> float:
+        """SOC of a state of the current run; NaN for invalid SOC limits."""
+        T_min, T_max = self._sim_ctrl.get_soc_limits()
+        if self._run_storage is None or T_max <= T_min:
+            return math.nan
+        return self._run_storage.get_soc(state, T_min=T_min, T_max=T_max)
+
+    def _on_step(self, time_s: float, state, inputs, outputs):
         """Called after each displayed simulation step."""
-        self._history_times.append(time_s)
+        if self._run_storage is None:
+            return
         self._history_states.append(state)
         self._history_outputs.append(outputs)
-
-        config = self._current_config
-        if config is None:
-            return
+        config = self._run_storage.config
 
         # Temperatures
         T = state.temperatures  # index 0 = top
@@ -490,39 +503,14 @@ class MainWindow(QMainWindow):
         T_mid = T[n // 2]
         T_bot = T[-1]
 
-        # Outlet temperature (discharge out = top)
-        T_out = T[0]
-        if outputs.port_temperatures:
-            T_out = outputs.port_temperatures[-1]
+        # Loop powers from the flows and outlet temperatures of this step
+        cp = float(np.mean(config.fluid.cp(T)))
+        Q_charge, Q_discharge, T_out = loop_quantities(inputs, outputs, cp)
 
-        # Power estimate (from Q_loss + port temperatures)
-        Q_loss = abs(outputs.Q_loss)
-
-        # Reconstruct charge/discharge power from port temperatures
-        # Simplified: use current phase flows
-        Q_charge = 0.0
-        Q_discharge = 0.0
-        phases = self._sim_ctrl.get_phases()
-        # Determine current phase
-        for ph in phases:
-            if ph.mode in ("charge", "both"):
-                cp = 4187.0
-                T_c_out = T[-1]
-                Q_charge = ph.m_dot_charge * cp * abs(ph.T_charge_in - T_c_out)
-            if ph.mode in ("discharge", "both"):
-                cp = 4187.0
-                T_d_out = T[0]
-                Q_discharge = ph.m_dot_discharge * cp * abs(T_d_out - ph.T_discharge_in)
-            break  # Use only first phase for estimate
-
-        # SOC
-        T_min_soc, T_max_soc = self._sim_ctrl.get_soc_limits()
-        try:
-            soc = self._storage.get_soc(state, T_min=T_min_soc, T_max=T_max_soc)
-        except Exception:
-            soc = 0.5
+        soc = self._soc(state)
 
         # Buffer 3D data – QTimer renders at max. ~3 Hz
+        T_min_soc, T_max_soc = self._sim_ctrl.get_soc_limits()
         T_lo = min(T_min_soc, float(T.min())) - 2.0
         T_hi = max(T_max_soc, float(T.max())) + 2.0
         self._pending_3d = {
@@ -530,7 +518,7 @@ class MainWindow(QMainWindow):
             "T": T.copy(),
             "T_lo": T_lo,
             "T_hi": T_hi,
-            "ports": self._build_port_list(config),
+            "ports": self._build_port_list(config, inputs.ports),
         }
         if not self._viz3d_timer.isActive():
             self._viz3d_timer.start()
@@ -544,7 +532,7 @@ class MainWindow(QMainWindow):
         self._plots.append_step(
             time_s,
             T_top, T_mid, T_bot, T_out,
-            Q_charge, Q_discharge, Q_loss,
+            Q_charge, Q_discharge, outputs.Q_loss,
             soc,
         )
 
@@ -574,14 +562,22 @@ class MainWindow(QMainWindow):
         )
 
     def _on_simulation_finished(self, states: list, outputs: list):
-        """Simulation completed."""
+        """Last signal of a run: all phases completed, or stopped."""
         self._viz3d_timer.stop()
         self._flush_3d_update()   # render last frame
-        self._sim_ctrl.on_simulation_finished()
+        # Export every step, not only the displayed ones
+        self._history_states = list(states)
+        self._history_outputs = list(outputs)
+        if self._worker is not None and self._worker.stopped:
+            self._sim_ctrl.on_simulation_stopped()
+            result = "stopped"
+        else:
+            self._sim_ctrl.on_simulation_finished()
+            result = "complete"
         n = len(states)
         total_h = (states[-1].time / 3600.0) if states else 0.0
         self._set_status(
-            f"Simulation complete: {n} steps, {total_h:.1f} h simulated"
+            f"Simulation {result}: {n} steps, {total_h:.1f} h simulated"
         )
         self._plots.refresh_all_plots()
 
@@ -597,6 +593,9 @@ class MainWindow(QMainWindow):
 
     def _on_new(self):
         """Reset configuration and results."""
+        if self._worker is not None and self._worker.isRunning():
+            QMessageBox.information(self, "New", "Please stop the simulation first.")
+            return
         reply = QMessageBox.question(
             self, "New",
             "Discard current results and reset configuration?",
@@ -604,10 +603,10 @@ class MainWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             self._plots.clear()
-            self._history_times.clear()
             self._history_states.clear()
             self._history_outputs.clear()
             self._lbl_sim_time.setText("")
+            self._config_panel.reset()
             self._set_status("Reset")
 
     def _on_open_config(self):
@@ -667,12 +666,9 @@ class MainWindow(QMainWindow):
 
     def _write_csv(self, path: str):
         """Write the result history as CSV."""
-        config = self._current_config
-        if config is None:
+        if self._run_storage is None:
             return
-        n = config.n_nodes
-
-        T_min_soc, T_max_soc = self._sim_ctrl.get_soc_limits()
+        n = self._run_storage.n
 
         with open(path, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f, delimiter=";")
@@ -687,10 +683,7 @@ class MainWindow(QMainWindow):
 
             for state, outputs in zip(self._history_states, self._history_outputs):
                 T = state.temperatures
-                try:
-                    soc = self._storage.get_soc(state, T_min=T_min_soc, T_max=T_max_soc)
-                except Exception:
-                    soc = 0.0
+                soc = self._soc(state)
                 row = [
                     f"{state.time:.1f}",
                     f"{state.time/3600:.4f}",
@@ -714,23 +707,19 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            config = self._current_config
-            T_min_soc, T_max_soc = self._sim_ctrl.get_soc_limits()
+            config = self._run_storage.config if self._run_storage else None
             data = {
                 "config": self._config_panel.config_to_dict(config) if config else {},
                 "steps": []
             }
             for state, outputs in zip(self._history_states, self._history_outputs):
                 T = state.temperatures
-                try:
-                    soc = self._storage.get_soc(state, T_min=T_min_soc, T_max=T_max_soc)
-                except Exception:
-                    soc = 0.0
+                soc = self._soc(state)
                 data["steps"].append({
                     "time_s": state.time,
                     "temperatures": T.tolist(),
                     "Q_loss_W": outputs.Q_loss,
-                    "soc": soc,
+                    "soc": None if math.isnan(soc) else soc,   # no NaN in JSON
                 })
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
@@ -754,7 +743,7 @@ class MainWindow(QMainWindow):
             "<b>1D Thermal Storage Simulator</b><br><br>"
             "Physics-based 1D model of a stratified hot-water storage tank<br>"
             "for co-simulation with district heating network software.<br><br>"
-            "<b>Model:</b> Explicit Euler + TVD van Leer + buoyancy correction<br>"
+            "<b>Model:</b> Explicit / implicit Euler + TVD van Leer + buoyancy correction<br>"
             "<b>UI:</b> PySide6 (Qt for Python) + matplotlib<br><br>"
             "Developed with Claude Code (Anthropic)"
         )
@@ -779,7 +768,11 @@ class MainWindow(QMainWindow):
         except ImportError:
             TruncatedPyramidGeometry = None
 
-        gd = d.get("geometry", {})
+        # Exported results hold the configuration under "config"
+        d = d.get("config", d)
+        if not d.get("geometry"):
+            raise ValueError("The file contains no storage configuration.")
+        gd = d["geometry"]
         if gd.get("type") == "cone":
             geom = TruncatedConeGeometry(
                 r_bottom=gd["r_bottom"], r_top=gd["r_top"], height=gd["height"]
@@ -796,7 +789,8 @@ class MainWindow(QMainWindow):
         if ld.get("type") == "split":
             loss = SplitAmbientLoss(
                 U_lid=ld["U_lid"], U_wall=ld["U_wall"],
-                T_ambient=ld["T_ambient"]
+                T_ambient=ld["T_ambient"],
+                T_ambient_lid=ld.get("T_ambient_lid"),
             )
         elif ld.get("type") == "ground":
             loss = GroundTemperatureLoss(
@@ -810,6 +804,7 @@ class MainWindow(QMainWindow):
                 lambda_soil=ld["lambda_soil"], rho_soil=ld["rho_soil"],
                 cp_soil=ld["cp_soil"], d_total=ld["d_total"],
                 n_layers=ld["n_layers"], T_far=ld["T_far"],
+                T_init=ld.get("T_init"),
             )
         else:
             loss = ConstantAmbientLoss(

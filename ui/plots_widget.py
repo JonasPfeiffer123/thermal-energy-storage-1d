@@ -252,13 +252,14 @@ class PlotsWidget(QTabWidget):
         T_top, T_mid, T_bot : float
             Temperatures at top / middle / bottom [°C].
         T_out : float
-            Outlet temperature (discharge) [°C].
+            Outlet temperature (discharging loop, else charging loop) [°C];
+            NaN without flow.
         Q_charge_W, Q_discharge_W : float
             Charging and discharging power [W] (positive = energy in/out).
         Q_loss_W : float
             Heat loss to environment [W] (positive = loss).
         soc_frac : float
-            State of charge [0–1].
+            State of charge [0–1]; NaN if the SOC limits are invalid.
         """
         t_h = time_s / 3600.0
         self._time_h.append(t_h)
@@ -307,8 +308,9 @@ class PlotsWidget(QTabWidget):
         self._lines_temp["T_outlet"].set_data(t, self._T_out)
 
         all_T = self._T_top + self._T_mid + self._T_bot + self._T_out
-        T_min = min(all_T)
-        T_max = max(all_T)
+        # NaN: no outlet temperature while no loop is active
+        T_min = float(np.nanmin(all_T))
+        T_max = float(np.nanmax(all_T))
         margin = max((T_max - T_min) * 0.05, 1.0)
         self._ax_temp.set_xlim(0, max(t) * 1.02)
         self._ax_temp.set_ylim(T_min - margin, T_max + margin)

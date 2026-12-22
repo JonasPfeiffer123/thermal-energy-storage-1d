@@ -99,6 +99,7 @@ class ConfigPanel(QWidget):
         super().__init__(parent)
         self._updating = False  # guard against recursion when loading presets
         self._setup_ui()
+        self._defaults = [(w, self._widget_value(w)) for w in self._input_widgets()]
         self._connect_signals()
 
     # ------------------------------------------------------------------
@@ -118,7 +119,7 @@ class ConfigPanel(QWidget):
             "— manual —",
             "Steel tank (above-ground, 500 m³)",
             "Steel tank (buried, 1000 m³)",
-            "PTES (pit storage, ~10000 m³)",
+            "PTES (pit storage, ~107,000 m³)",
         ])
         self.preset_combo.setToolTip("Load a predefined storage configuration")
         preset_box.addWidget(self.preset_combo, 1)
@@ -326,10 +327,13 @@ class ConfigPanel(QWidget):
         self.loss_u_wall = _make_dspin(0.25, 0.0, 10.0, 0.05, 3, "W/(m²·K)",
                                        "U-value wall + floor (embedded in ground)")
         self.loss_t_amb_split = _make_dspin(10.0, -30.0, 50.0, 1.0, 1, "°C",
-                                            "Ambient temperature")
+                                            "Ambient temperature of wall and floor")
+        self.loss_t_amb_split_lid = _make_dspin(10.0, -30.0, 50.0, 1.0, 1, "°C",
+                                                "Air temperature at the lid")
         f1.addRow("U_lid:", self.loss_u_lid)
         f1.addRow("U_wall:", self.loss_u_wall)
         f1.addRow("T_ambient:", self.loss_t_amb_split)
+        f1.addRow("T_air lid:", self.loss_t_amb_split_lid)
         self.loss_stack.addWidget(p1)
 
         # --- Page 2: Ground temperature ---
@@ -375,6 +379,8 @@ class ConfigPanel(QWidget):
         self.loss_tgl_n_layers.setToolTip("Number of RC layers (3–5 recommended)")
         self.loss_tgl_t_far = _make_dspin(8.0, -5.0, 30.0, 0.5, 1, "°C",
                                           "Far-field ground temperature (deep, constant)")
+        self.loss_tgl_t_init = _make_dspin(8.0, -5.0, 90.0, 0.5, 1, "°C",
+                                           "Initial temperature of all soil layers")
         f3.addRow("U_lid:", self.loss_tgl_u_lid)
         f3.addRow("T_air lid:", self.loss_tgl_t_amb_lid)
         f3.addRow("λ_soil:", self.loss_tgl_lambda)
@@ -383,6 +389,7 @@ class ConfigPanel(QWidget):
         f3.addRow("d_total:", self.loss_tgl_d_total)
         f3.addRow("Layers:", self.loss_tgl_n_layers)
         f3.addRow("T_far-field:", self.loss_tgl_t_far)
+        f3.addRow("T_init soil:", self.loss_tgl_t_init)
         self.loss_stack.addWidget(p3)
 
         lay.addWidget(self.loss_stack)
@@ -536,39 +543,31 @@ class ConfigPanel(QWidget):
     # Signal connections
     # ------------------------------------------------------------------
 
+    def _input_widgets(self) -> list[QWidget]:
+        """All input widgets of the panel except the preset selection."""
+        return [
+            w
+            for cls in (QDoubleSpinBox, QSpinBox, QComboBox, QCheckBox)
+            for w in self.tabs.findChildren(cls)
+        ]
+
+    @staticmethod
+    def _widget_value(w: QWidget) -> float | int | bool:
+        if isinstance(w, QComboBox):
+            return w.currentIndex()
+        if isinstance(w, QCheckBox):
+            return w.isChecked()
+        return w.value()
+
     def _connect_signals(self):
-        """Connect all widgets to _on_change."""
-        widgets_dspin = [
-            self.geo_volume, self.geo_height,
-            self.cone_height, self.cone_r_bottom, self.cone_r_top,
-            self.fluid_rho, self.fluid_cp, self.fluid_lambda, self.fluid_lambda_factor,
-            self.loss_u, self.loss_t_amb,
-            self.loss_u_lid, self.loss_u_wall, self.loss_t_amb_split,
-            self.loss_u_ground, self.loss_t_surface, self.loss_t_deep,
-            self.loss_depth_decay, self.loss_burial_depth,
-            self.diff_h_zone,
-            self.hs_t_init, self.hs_height, self.hs_u_roof,
-            self.hs_h_water, self.hs_rho, self.hs_cp,
-        ]
-        for w in widgets_dspin:
-            w.valueChanged.connect(self._on_change)
-
-        combos = [
-            self.geo_type, self.fluid_type, self.loss_type,
-            self.num_solver, self.num_scheme, self.diff_type,
-        ]
-        for c in combos:
-            c.currentIndexChanged.connect(self._on_change)
-
-        self.num_nodes.valueChanged.connect(self._on_change)
-        self.num_buoyancy.stateChanged.connect(self._on_change)
-        self.num_auto_substep.stateChanged.connect(self._on_change)
-        self.hs_enable.stateChanged.connect(self._on_change)
-
-        if _HAS_PYRAMID:
-            self.pyr_height.valueChanged.connect(self._on_change)
-            self.pyr_r_bottom.valueChanged.connect(self._on_change)
-            self.pyr_r_top.valueChanged.connect(self._on_change)
+        """Connect all input widgets to _on_change."""
+        for w in self._input_widgets():
+            if isinstance(w, QComboBox):
+                w.currentIndexChanged.connect(self._on_change)
+            elif isinstance(w, QCheckBox):
+                w.stateChanged.connect(self._on_change)
+            else:
+                w.valueChanged.connect(self._on_change)
 
     # ------------------------------------------------------------------
     # Slots
@@ -648,6 +647,22 @@ class ConfigPanel(QWidget):
     # Public API
     # ------------------------------------------------------------------
 
+    def reset(self):
+        """Restore the initial values of all fields."""
+        self._updating = True
+        try:
+            for w, value in self._defaults:
+                if isinstance(w, QComboBox):
+                    w.setCurrentIndex(value)
+                elif isinstance(w, QCheckBox):
+                    w.setChecked(value)
+                else:
+                    w.setValue(value)
+            self.preset_combo.setCurrentIndex(0)
+        finally:
+            self._updating = False
+        self._on_change()
+
     def build_config(self) -> StorageConfig:
         """Build a StorageConfig from the current widget values."""
         # --- Geometry ---
@@ -694,6 +709,7 @@ class ConfigPanel(QWidget):
                 U_lid=self.loss_u_lid.value(),
                 U_wall=self.loss_u_wall.value(),
                 T_ambient=self.loss_t_amb_split.value(),
+                T_ambient_lid=self.loss_t_amb_split_lid.value(),
             )
         elif loss_idx == 2:
             loss_model = GroundTemperatureLoss(
@@ -713,6 +729,7 @@ class ConfigPanel(QWidget):
                 d_total=self.loss_tgl_d_total.value(),
                 n_layers=self.loss_tgl_n_layers.value(),
                 T_far=self.loss_tgl_t_far.value(),
+                T_init=self.loss_tgl_t_init.value(),
             )
 
         # --- Diffusor ---
@@ -800,6 +817,7 @@ class ConfigPanel(QWidget):
                 self.loss_u_lid.setValue(loss.U_lid)
                 self.loss_u_wall.setValue(loss.U_wall)
                 self.loss_t_amb_split.setValue(loss.T_ambient)
+                self.loss_t_amb_split_lid.setValue(loss.T_ambient_lid)
             elif isinstance(loss, GroundTemperatureLoss):
                 self.loss_type.setCurrentIndex(2)
                 self.loss_u_ground.setValue(loss.U_loss)
@@ -817,6 +835,7 @@ class ConfigPanel(QWidget):
                 self.loss_tgl_d_total.setValue(loss.d_total)
                 self.loss_tgl_n_layers.setValue(loss.n_layers)
                 self.loss_tgl_t_far.setValue(loss.T_far)
+                self.loss_tgl_t_init.setValue(float(loss.initial_state(1)[0, 0]))
 
             # Numerics
             self.num_nodes.setValue(config.n_nodes)
@@ -876,7 +895,8 @@ class ConfigPanel(QWidget):
             loss_d = {"type": "constant", "U_loss": loss.U_loss, "T_ambient": loss.T_ambient}
         elif isinstance(loss, SplitAmbientLoss):
             loss_d = {"type": "split", "U_lid": loss.U_lid,
-                      "U_wall": loss.U_wall, "T_ambient": loss.T_ambient}
+                      "U_wall": loss.U_wall, "T_ambient": loss.T_ambient,
+                      "T_ambient_lid": loss.T_ambient_lid}
         elif isinstance(loss, GroundTemperatureLoss):
             loss_d = {"type": "ground", "U_loss": loss.U_loss,
                       "T_surface": loss.T_surface, "T_deep": loss.T_deep,
@@ -885,7 +905,8 @@ class ConfigPanel(QWidget):
             loss_d = {"type": "transient_ground", "U_lid": loss.U_lid,
                       "T_ambient_lid": loss.T_ambient_lid, "lambda_soil": loss.lambda_soil,
                       "rho_soil": loss.rho_soil, "cp_soil": loss.cp_soil,
-                      "d_total": loss.d_total, "n_layers": loss.n_layers, "T_far": loss.T_far}
+                      "d_total": loss.d_total, "n_layers": loss.n_layers, "T_far": loss.T_far,
+                      "T_init": float(loss.initial_state(1)[0, 0])}
         else:
             loss_d = {}
 

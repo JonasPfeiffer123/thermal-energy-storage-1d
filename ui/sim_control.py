@@ -382,7 +382,7 @@ class SimControlWidget(QWidget):
         combo.addItems(["Idle", "Charging", "Discharging", "Simultaneous"])
         mode_map = {"idle": 0, "charge": 1, "discharge": 2, "both": 3}
         combo.setCurrentIndex(mode_map.get(mode, 0))
-        combo.currentIndexChanged.connect(lambda i, r=row: self._on_mode_changed(r))
+        combo.currentIndexChanged.connect(lambda _i: self._on_mode_changed(combo))
         self.phase_table.setCellWidget(row, _COL_MODE, combo)
 
         # Numeric fields
@@ -436,9 +436,13 @@ class SimControlWidget(QWidget):
         for r in sorted([idx.row() for idx in rows], reverse=True):
             self.phase_table.removeRow(r)
 
-    def _on_mode_changed(self, row: int):
-        """Colour the row according to the mode."""
-        self._update_row_colors(row)
+    def _on_mode_changed(self, combo: QComboBox):
+        """Colour the row of ``combo`` according to the mode."""
+        # Look the row up: its index changes when rows above are deleted
+        for row in range(self.phase_table.rowCount()):
+            if self.phase_table.cellWidget(row, _COL_MODE) is combo:
+                self._update_row_colors(row)
+                return
 
     def _update_row_colors(self, row: int):
         """Set row colour matching the operating mode."""
@@ -513,8 +517,9 @@ class SimControlWidget(QWidget):
     # ------------------------------------------------------------------
 
     def set_tank_height(self, height: float):
-        """Update the tank height (for port height validation)."""
+        """Update the tank height (upper limit of the heat-exchanger position)."""
         self._tank_height = height
+        self.spin_hx_z.setMaximum(height)
 
     def get_hx_port(self) -> HeatExchangerPort | None:
         """
@@ -609,6 +614,12 @@ class SimControlWidget(QWidget):
         self.btn_export.setEnabled(True)
         self.progress_bar.setValue(100)
         self.lbl_status.setText("Finished")
+
+    def on_simulation_stopping(self):
+        """Stop requested: wait for the worker to end its current step."""
+        self.btn_pause.setEnabled(False)
+        self.btn_stop.setEnabled(False)
+        self.lbl_status.setText("Stopping …")
 
     def on_simulation_stopped(self):
         """Reset controls after manual stop."""

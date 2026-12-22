@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   criterion now uses the largest flow through a node. Results change only for
   the explicit solver with such ports; one golden-master scenario
   (`expl-…-mid_ports`) was re-recorded. The implicit solver is not affected.
+- UI:
+  - The power plot showed the first phase for the whole run; it now shows the
+    enthalpy flows of the ports in every step. The outlet temperature has a
+    gap while no loop is active.
+  - Changes to the parameters of the transient ground loss model were ignored
+    until another field changed.
+  - A stopped run was reported as "Finished" with 100 %.
+  - *File → New* now resets the configuration as announced.
+  - Exported results (JSON) can be opened as configuration, as documented.
+  - The lid air temperature of `SplitAmbientLoss` and the initial soil
+    temperature of `TransientGroundLoss` can be edited and are saved.
+  - Exports contain every step, also with "UI update every n steps", and are
+    not affected by later changes to the configuration.
+  - The label of the PTES preset states its actual volume (~107,000 m³).
 
 ### Changed
 - `StorageInputs.two_port()` raises `ValueError` for negative or NaN mass
@@ -26,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `step()` raises `ValueError` for non-finite state temperatures and warns
   once per storage about ports or heat exchangers outside the tank.
 - Loss models and geometries reject NaN parameters.
+
+### Added
+- Tests of the user interface, run in CI without a display.
 
 ## [2.1.0] - 2026-11-12
 

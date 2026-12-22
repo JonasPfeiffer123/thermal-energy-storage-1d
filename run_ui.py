@@ -26,6 +26,7 @@ except ImportError:
     )
     sys.exit(1)
 
+from thermal_energy_storage_model import __version__
 from ui.main_window import MainWindow
 
 
@@ -33,7 +34,7 @@ def main():
     # High-DPI support is enabled by default in Qt 6
     app = QApplication(sys.argv)
     app.setApplicationName("1D Thermal Storage Simulator")
-    app.setApplicationVersion("1.0")
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("TES-Simulation")
 
     window = MainWindow()
