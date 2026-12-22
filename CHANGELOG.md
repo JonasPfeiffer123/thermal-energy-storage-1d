@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Explicit solver: the sub-step criterion used the largest flow across an
+  interface and missed port nodes whose flow splits up- and downward (inlet
+  at mid-height) or joins (outlet at mid-height, fed from both sides). Such a
+  node exchanges up to twice the interface flow, so its Courant number could
+  reach 2 without a sub-step or warning; temperatures could then leave the
+  physical range (20 °C inlet into a 60 °C tank: down to -12 °C). The
+  criterion now uses the largest flow through a node. Results change only for
+  the explicit solver with such ports; one golden-master scenario
+  (`expl-…-mid_ports`) was re-recorded. The implicit solver is not affected.
+
 ## [2.1.0] - 2026-11-12
 
 The code is now MIT-licensed, and the UI runs on PySide6 instead of PyQt6.
