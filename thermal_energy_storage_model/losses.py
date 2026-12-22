@@ -167,7 +167,7 @@ class ConstantAmbientLoss(LossModel):
     air_temperature_attr: ClassVar[str | None] = "T_ambient"
 
     def __init__(self, U_loss: float, T_ambient: float) -> None:
-        if U_loss < 0:
+        if not U_loss >= 0:   # also rejects NaN
             raise ValueError(f"U_loss must be >= 0, but is {U_loss}.")
         self.U_loss = float(U_loss)
         self.T_ambient = float(T_ambient)
@@ -228,9 +228,9 @@ class SplitAmbientLoss(LossModel):
         T_ambient: float,
         T_ambient_lid: float | None = None,
     ) -> None:
-        if U_lid < 0:
+        if not U_lid >= 0:   # also rejects NaN
             raise ValueError(f"U_lid must be >= 0, but is {U_lid}.")
-        if U_wall < 0:
+        if not U_wall >= 0:
             raise ValueError(f"U_wall must be >= 0, but is {U_wall}.")
         self.U_lid = float(U_lid)
         self.U_wall = float(U_wall)
@@ -323,13 +323,13 @@ class GroundTemperatureLoss(LossModel):
         T_deep: float,
         depth_decay: float = 2.0,
     ) -> None:
-        if U_loss < 0:
+        if not U_loss >= 0:   # also rejects NaN
             raise ValueError(f"U_loss must be >= 0, but is {U_loss}.")
-        if burial_depth < 0:
+        if not burial_depth >= 0:
             raise ValueError(
                 f"burial_depth must be >= 0, but is {burial_depth}."
             )
-        if depth_decay <= 0:
+        if not depth_decay > 0:
             raise ValueError(
                 f"depth_decay must be > 0, but is {depth_decay}."
             )

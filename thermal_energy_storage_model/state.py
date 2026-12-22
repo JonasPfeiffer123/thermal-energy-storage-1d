@@ -209,16 +209,17 @@ class StorageInputs:
         Parameters
         ----------
         m_dot_charge : float, optional
-            Charging mass flow rate [kg/s]. Default: 0.0.
+            Charging mass flow rate [kg/s], >= 0. Default: 0.0.
         T_charge_in : float, optional
             Charging inlet temperature [°C]. Default: 0.0.
         m_dot_discharge : float, optional
-            Discharging mass flow rate [kg/s]. Default: 0.0.
+            Discharging mass flow rate [kg/s], >= 0. Default: 0.0.
         T_discharge_in : float, optional
             Discharging inlet temperature [°C]. Default: 0.0.
         height : float
             Total storage height [m]. Used for default positions
-            (very top / very bottom).
+            (very top / very bottom); required for every active loop whose
+            top position is not given explicitly.
         z_charge_in : float, optional
             Charging inlet height [m]. Default: ``height`` (lid).
         z_charge_out : float, optional
@@ -235,6 +236,12 @@ class StorageInputs:
         -------
         StorageInputs
 
+        Raises
+        ------
+        ValueError
+            If a mass flow is negative or NaN, or if ``height`` is missing
+            for an active loop that needs it.
+
         Examples
         --------
             >>> inputs = StorageInputs.two_port(
@@ -243,6 +250,23 @@ class StorageInputs:
             ...     height=10.0,
             ... )
         """
+        # "not x >= 0" also rejects NaN
+        for name, m_dot, z_top_name, z_top in (
+            ("m_dot_charge", m_dot_charge, "z_charge_in", z_charge_in),
+            ("m_dot_discharge", m_dot_discharge, "z_discharge_out", z_discharge_out),
+        ):
+            if not m_dot >= 0.0:
+                raise ValueError(
+                    f"{name} must be >= 0, but is {m_dot}. The flow direction "
+                    "follows from the loop (charge / discharge)."
+                )
+            if m_dot > 0.0 and z_top is None and not height > 0.0:
+                raise ValueError(
+                    f"height must be positive when {name} > 0 and {z_top_name} "
+                    f"is not given, but is {height}: the port would be placed "
+                    "at the bottom of the storage."
+                )
+
         z_ci  = z_charge_in    if z_charge_in    is not None else height
         z_co  = z_charge_out   if z_charge_out   is not None else 0.0
         z_di  = z_discharge_in if z_discharge_in is not None else 0.0
