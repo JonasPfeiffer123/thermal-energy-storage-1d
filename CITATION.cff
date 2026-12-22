@@ -57,12 +57,32 @@ references:
         given-names: Jonas
         affiliation: "University of Applied Sciences Zittau/Görlitz"
         orcid: "https://orcid.org/0009-0003-2913-7289"
+      - family-names: Kunick
+        given-names: Matthias
+        affiliation: "University of Applied Sciences Zittau/Görlitz"
+    conference:
+      name: "EuroSun 2026"
+    collection-type: proceedings
+    collection-title: "EuroSun 2026 Conference Proceedings"
+    year: 2026
+    status: in-press
+    notes: >-
+      Peer-reviewed full paper, forthcoming in the EuroSun 2026 conference
+      proceedings; describes and validates the model implemented in this
+      repository. Add the proceedings DOI and pages once published.
+  - type: generic
+    title: >-
+      Modular 1D Stratified Thermal Energy Storage Model with Multi-Port
+      Interface for District Heating Co-Simulation: Design and Validation
+    authors:
+      - family-names: Pfeiffer
+        given-names: Jonas
+        affiliation: "University of Applied Sciences Zittau/Görlitz"
+        orcid: "https://orcid.org/0009-0003-2913-7289"
     conference:
       name: "EuroSun 2026"
     year: 2026
     doi: "10.13140/RG.2.2.14082.44481"
     notes: >-
-      Extended abstract accepted (submitted 2026-03-26); describes and
-      validates the model implemented in this repository. Poster archived
-      on ResearchGate (DOI above). The full paper is forthcoming — update
-      this entry with the proceedings DOI once published.
+      Poster presented at EuroSun 2026 (extended abstract submitted
+      2026-03-26), archived on ResearchGate.

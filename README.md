@@ -159,7 +159,7 @@ The model has additionally been compared against the stratified-tank models from
 [modelica-ibpsa](https://github.com/ibpsa/modelica-ibpsa) and
 [mtype340](https://github.com/mrcjkb/mtype340) (TRNSYS Type 340), producing
 similar results; a detailed write-up of this comparison is planned for the
-forthcoming paper (see [Citation](#citation)).
+forthcoming paper (see [Publications](#publications)).
 
 ## Validation
 
@@ -208,6 +208,10 @@ See [docs/physics.md](docs/physics.md) for the full derivation.
 
 ## Publications
 
+- Pfeiffer, J., Kunick, M. (2026). *Modular 1D Stratified Thermal Energy
+  Storage Model with Multi-Port Interface for District Heating Co-Simulation:
+  Design and Validation.* EuroSun 2026 Conference Proceedings. Peer-reviewed,
+  forthcoming.
 - Pfeiffer, J. (2026). *Modular 1D Stratified Thermal Energy Storage Model
   with Multi-Port Interface for District Heating Co-Simulation: Design and
   Validation.* Poster presented at EuroSun 2026.

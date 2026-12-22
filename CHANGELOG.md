@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Forthcoming peer-reviewed paper in the EuroSun 2026 conference
+  proceedings (Pfeiffer & Kunick) in the README publications and the
+  `CITATION.cff` references; the EuroSun 2026 poster is now listed there
+  as its own entry.
+
 ## [2.1.0] - 2026-11-12
 
 The code is now MIT-licensed, and the UI runs on PySide6 instead of PyQt6.
