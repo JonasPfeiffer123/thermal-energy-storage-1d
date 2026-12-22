@@ -445,6 +445,8 @@ class ThermalStorage1D:
 
         # Unbalanced port mass flows are reported once per storage (see step())
         self._mass_balance_warned: bool = False
+        # Likewise ports and heat exchangers outside the tank
+        self._position_warned: bool = False
 
     # ------------------------------------------------------------------
     # Public initialization method
@@ -786,6 +788,13 @@ class ThermalStorage1D:
                 f"but has shape {state.temperatures.shape}."
             )
         isfinite = math.isfinite
+        # NaN/inf propagate through the sum (inf - inf = NaN)
+        if not isfinite(np.add.reduce(state.temperatures)):
+            raise ValueError("state.temperatures must be finite.")
+        if state.T_headspace is not None and not isfinite(state.T_headspace):
+            raise ValueError(
+                f"state.T_headspace must be finite, but is {state.T_headspace}."
+            )
         for i, port in enumerate(inputs.ports):
             # One check per port in the common case: NaN/inf propagate
             # through the sum (inf - inf = NaN).
@@ -824,6 +833,31 @@ class ThermalStorage1D:
                 )
         if inputs.T_ambient is not None and not math.isfinite(inputs.T_ambient):
             raise ValueError(f"T_ambient must be finite, but is {inputs.T_ambient}.")
+        if not self._position_warned:
+            self._check_positions(inputs)
+
+    def _check_positions(self, inputs: StorageInputs) -> None:
+        """
+        Warn once per storage about a port or heat exchanger outside the tank.
+
+        The model assigns it to the nearest (top or bottom) node.
+        """
+        H = self._geom.height
+        tol = 1e-6 * H   # rounding of heights computed by the caller
+        for kind, items in (("Port", inputs.ports),
+                            ("Heat exchanger", inputs.hx_ports)):
+            for i, item in enumerate(items):
+                if -tol <= item.z <= H + tol:
+                    continue
+                self._position_warned = True
+                warnings.warn(
+                    f"{kind} {i} ({item.label!r}) at z = {item.z:g} m is outside "
+                    f"the storage (0 to {H:g} m) and acts on the nearest node. "
+                    "Reported once per storage.",
+                    RuntimeWarning,
+                    stacklevel=4,
+                )
+                return
 
     def _required_substeps(
         self,
@@ -1613,9 +1647,12 @@ class ThermalStorage1D:
                   -> merge (unstable stratification -> immediate mixing)
             Write back averaged temperatures for each zone.
 
-        The method is exactly energy-conserving and O(N), because each node
-        is pushed to the stack at most once and popped at most once. It runs
-        on Python floats (:func:`._kernels.convective_adjustment`).
+        Zones mix with the reference node masses, so ``Σ m·T`` is conserved
+        exactly; for constant fluid properties this is the stored energy. With
+        temperature-dependent properties the stored energy changes slightly
+        (second order in the removed inversion). The method is O(N), because
+        each node is pushed to the stack at most once and popped at most once.
+        It runs on Python floats (:func:`._kernels.convective_adjustment`).
 
         Parameters
         ----------

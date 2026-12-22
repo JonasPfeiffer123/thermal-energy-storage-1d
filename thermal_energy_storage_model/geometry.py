@@ -120,9 +120,9 @@ class CylinderGeometry(GeometryModel):
     """
 
     def __init__(self, radius: float, height: float) -> None:
-        if radius <= 0:
+        if not radius > 0:   # also rejects NaN
             raise ValueError(f"radius must be positive, but is {radius}.")
-        if height <= 0:
+        if not height > 0:
             raise ValueError(f"height must be positive, but is {height}.")
         self._radius = radius
         self._height = height
@@ -145,9 +145,9 @@ class CylinderGeometry(GeometryModel):
         -------
         CylinderGeometry
         """
-        if volume <= 0:
+        if not volume > 0:   # also rejects NaN
             raise ValueError(f"volume must be positive, but is {volume}.")
-        if height <= 0:
+        if not height > 0:
             raise ValueError(f"height must be positive, but is {height}.")
         radius = np.sqrt(volume / (np.pi * height))
         return cls(radius=radius, height=height)
@@ -224,11 +224,11 @@ class TruncatedConeGeometry(GeometryModel):
     """
 
     def __init__(self, r_bottom: float, r_top: float, height: float) -> None:
-        if r_bottom <= 0:
+        if not r_bottom > 0:   # also rejects NaN
             raise ValueError(f"r_bottom must be positive, but is {r_bottom}.")
-        if r_top <= 0:
+        if not r_top > 0:
             raise ValueError(f"r_top must be positive, but is {r_top}.")
-        if height <= 0:
+        if not height > 0:
             raise ValueError(f"height must be positive, but is {height}.")
         self._r_bottom = r_bottom
         self._r_top = r_top
@@ -374,7 +374,7 @@ class TruncatedPyramidGeometry(GeometryModel):
             ("a_top",    a_top),    ("b_top",    b_top),
             ("height",   height),
         ]:
-            if val <= 0:
+            if not val > 0:   # also rejects NaN
                 raise ValueError(f"{name} must be positive, but is {val}.")
         self._a_bottom = a_bottom
         self._b_bottom = b_bottom

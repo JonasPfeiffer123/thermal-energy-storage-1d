@@ -9,16 +9,23 @@ validation of the configuration and of ``step()``.
 from __future__ import annotations
 
 import math
+import warnings
 
 import numpy as np
 import pytest
 
 from thermal_energy_storage_model import (
+    ConstantAmbientLoss,
+    CylinderGeometry,
+    GroundTemperatureLoss,
     HeatExchangerPort,
     Port,
+    SplitAmbientLoss,
     StorageConfig,
     StorageInputs,
     ThermalStorage1D,
+    TruncatedConeGeometry,
+    TruncatedPyramidGeometry,
     WaterProperties,
 )
 
@@ -180,3 +187,73 @@ def test_outlet_ports_need_no_inlet_temperature(make_storage):
                                   Port(z=0.0, m_dot=-1.0, T_in=math.nan)])
     out = storage.step(state, dt=60.0, inputs=inputs)
     assert np.all(np.isfinite(out.state.temperatures))
+
+
+@pytest.mark.parametrize("kwargs, match", [
+    (dict(m_dot_charge=-1.0, height=5.0), "m_dot_charge"),
+    (dict(m_dot_discharge=-1.0, height=5.0), "m_dot_discharge"),
+    (dict(m_dot_charge=math.nan, height=5.0), "m_dot_charge"),
+    (dict(m_dot_charge=1.0, T_charge_in=80.0), "height"),
+    (dict(m_dot_discharge=1.0, T_discharge_in=40.0), "height"),
+    (dict(m_dot_charge=1.0, height=math.nan), "height"),
+])
+def test_two_port_rejects_inputs_it_would_misplace(kwargs, match):
+    # Negative and NaN flows were dropped, a missing height put the hot
+    # charging inlet at the bottom.
+    with pytest.raises(ValueError, match=match):
+        StorageInputs.two_port(**kwargs)
+
+
+def test_two_port_needs_height_only_for_default_top_positions():
+    assert StorageInputs.two_port().ports == []
+    inputs = StorageInputs.two_port(m_dot_charge=1.0, T_charge_in=80.0, z_charge_in=4.0)
+    assert [p.z for p in inputs.ports] == [4.0, 0.0]
+
+
+def test_step_rejects_non_finite_state(make_storage):
+    storage = make_storage()
+    state = storage.initialize(T_init=60.0)
+    state.temperatures[3] = math.nan
+    with pytest.raises(ValueError, match="temperatures must be finite"):
+        storage.step(state, 60.0, StorageInputs())
+    state = storage.initialize(T_init=60.0)
+    state.T_headspace = math.nan
+    with pytest.raises(ValueError, match="T_headspace must be finite"):
+        storage.step(state, 60.0, StorageInputs())
+
+
+@pytest.mark.parametrize("inputs", [
+    StorageInputs(ports=[Port(6.0, 1.0, 80.0), Port(0.0, -1.0)]),
+    StorageInputs(hx_ports=[HeatExchangerPort(z=9.0, H_hx=1.0, UA=100.0,
+                                              m_dot_ext=0.1, T_ext_in=80.0)]),
+], ids=["port", "hx"])
+def test_position_outside_the_tank_warns_once(make_storage, inputs):
+    storage = make_storage(height=5.0)
+    state = storage.initialize(T_init=60.0)
+    with pytest.warns(RuntimeWarning, match="outside the storage"):
+        storage.step(state, 60.0, inputs)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        storage.step(state, 60.0, inputs)
+
+
+def test_positions_at_the_tank_ends_do_not_warn(make_storage):
+    storage = make_storage(height=5.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        storage.step(storage.initialize(T_init=60.0), 60.0, StorageInputs(
+            ports=[Port(5.0 + 1e-9, 1.0, 80.0), Port(0.0, -1.0)]))
+
+
+@pytest.mark.parametrize("build", [
+    lambda: ConstantAmbientLoss(math.nan, 10.0),
+    lambda: SplitAmbientLoss(0.1, math.nan, 10.0),
+    lambda: GroundTemperatureLoss(0.1, math.nan, 8.0, 10.0),
+    lambda: CylinderGeometry(math.nan, 5.0),
+    lambda: CylinderGeometry.from_volume(math.nan, 5.0),
+    lambda: TruncatedConeGeometry(10.0, math.nan, 5.0),
+    lambda: TruncatedPyramidGeometry(10.0, 10.0, 20.0, 20.0, math.nan),
+])
+def test_nan_parameters_are_rejected(build):
+    with pytest.raises(ValueError):
+        build()

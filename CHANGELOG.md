@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the explicit solver with such ports; one golden-master scenario
   (`expl-…-mid_ports`) was re-recorded. The implicit solver is not affected.
 
+### Changed
+- `StorageInputs.two_port()` raises `ValueError` for negative or NaN mass
+  flows (the loop was silently dropped) and for an active loop without
+  `height` or an explicit top position (the port was silently placed at the
+  bottom).
+- `step()` raises `ValueError` for non-finite state temperatures and warns
+  once per storage about ports or heat exchangers outside the tank.
+- Loss models and geometries reject NaN parameters.
+
 ## [2.1.0] - 2026-11-12
 
 The code is now MIT-licensed, and the UI runs on PySide6 instead of PyQt6.
