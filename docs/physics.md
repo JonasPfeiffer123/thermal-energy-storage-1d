@@ -37,7 +37,7 @@ The key physical property that characterises a good storage is **thermal stratif
 
 For practical simulations — especially when coupled with district heating network software — 3D CFD simulations are too computationally expensive. In cylindrical or conical tanks, the vertical temperature stratification dominates; radial gradients are negligible by comparison. Therefore, a **one-dimensional finite-volume model** along the vertical axis is the most common approach [Falkner 2014, Xiang et al. 2022, Untrau et al. 2023].
 
-The fundamental assumption is **plug flow**: the fluid moves with uniform horizontal velocity across the full cross-section, without lateral mixing. This assumption holds as long as thermal buoyancy forces clearly dominate inertia forces, i.e. for large **Richardson numbers** Ri = Gr/Re² ≫ 1. For large-scale district heating storage tanks this condition is practically always satisfied [Weiss et al. 2021, Xiang et al. 2022].
+The fundamental assumption is **plug flow**: the fluid moves with uniform vertical velocity across the full cross-section, without lateral mixing. This assumption holds as long as thermal buoyancy forces clearly dominate inertia forces, i.e. for large **Richardson numbers** Ri = Gr/Re² ≫ 1. For large-scale district heating storage tanks this condition is practically always satisfied [Weiss et al. 2021, Xiang et al. 2022].
 
 ### Overview of Modelled Effects
 
@@ -56,7 +56,7 @@ The 1D model accounts for four physical effects:
 
 ### Node Layout
 
-The storage is divided along the vertical axis into **N equal-volume nodes**. Each node represents a horizontal water layer of height Δz = H/N:
+The storage is divided along the vertical axis into **N nodes of equal height**. Each node represents a horizontal water layer of height Δz = H/N (in a cylinder, all nodes also have the same volume):
 
 ```
       ┌─────────────┐
@@ -72,7 +72,7 @@ The storage is divided along the vertical axis into **N equal-volume nodes**. Ea
 
 **Index convention:** Index 0 is at the top (hot), index N−1 is at the bottom (cold). The coordinate z increases upward (z = 0 at the bottom, z = H at the lid).
 
-Geometric quantities per node:
+Geometric quantities per node (cylinder; for the cone and the pyramid, $V_k$ and $A$ vary with height, see [Section 11](#11-geometry-variants)):
 
 | Quantity | Formula | Unit |
 |---|---|---|
@@ -93,10 +93,10 @@ Jäger et al. [2024] and Untrau et al. [2023] show that at least N = 40–100 la
 
 The physical basis is the 1D heat transport equation derived from Reynolds' transport theorem for a flowing fluid [Falkner 2014, Untrau et al. 2023]:
 
-$$\rho \, c_p \, A \, \frac{\partial T}{\partial t} = -\dot{m} \, c_p \, \frac{\partial T}{\partial z} + \frac{\partial}{\partial z}\!\left(\lambda_\text{eff} \cdot A \cdot \frac{\partial T}{\partial z}\right) - U \cdot P \cdot (T - T_\text{amb})$$
+$$\rho \, c_p \, A \, \frac{\partial T}{\partial t} = \dot{m} \, c_p \, \frac{\partial T}{\partial z} + \frac{\partial}{\partial z}\!\left(\lambda_\text{eff} \cdot A \cdot \frac{\partial T}{\partial z}\right) - U \cdot P \cdot (T - T_\text{amb})$$
 
 The three terms on the right-hand side describe:
-1. **Advection**: heat transport by the mass flow $\dot{m}$
+1. **Advection**: heat transport by the mass flow $\dot{m}$ (positive sign because $\dot{m}$ counts positive downward, against $z$: charging from the top, $\partial T/\partial z > 0$, heats the layer)
 2. **Axial diffusion**: conduction and turbulent mixing
 3. **Wall losses**: heat dissipation through the tank wall with perimeter $P$
 
@@ -201,7 +201,7 @@ $$\phi(r) = \frac{r + |r|}{1 + |r|}, \qquad r = \frac{T_{\text{upwind}} - T_{\te
 
 | Symbol | Meaning | Unit |
 |---|---|---|
-| $\phi(r)$ | van Leer limiter, constrains correction to [0, 1] | — |
+| $\phi(r)$ | van Leer limiter, limits the correction, values in [0, 2) | — |
 | $r$ | Ratio of upwind-to-local temperature gradients | — |
 | $T_{\text{upwind}}$ | Temperature in the upwind node | °C |
 | $T_{\text{down}}$ | Temperature in the downwind node | °C |
@@ -251,7 +251,7 @@ Weiss et al. [2021] quantify this effect by CFD: an ideal plug-flow model undere
 
 In addition to advection, there is always diffusive heat exchange between adjacent water layers. This has two causes:
 
-1. **Molecular thermal conductivity** of the fluid (water: λ ≈ 0.63 W/(m·K) at 60 °C)
+1. **Molecular thermal conductivity** of the fluid (water: λ ≈ 0.65 W/(m·K) at 60 °C)
 2. **Turbulent mixing** at the thermocline: even under plug flow, inlet jets, wall friction, and density gradients produce some turbulence that increases effective heat transport
 
 These effects cannot be separated exactly and are therefore combined into an **effective thermal conductivity** [Falkner 2014]:
@@ -311,7 +311,7 @@ $$T_{\text{mix}} = \frac{m_i \cdot T_i + m_{i+1} \cdot T_{i+1}}{m_i + m_{i+1}}$$
 
 3. Repeat until the entire profile is monotone
 
-The algorithm is **energy-conserving** and has **O(N) complexity**. This method is known in the literature as *caloric mixing* or *caloric complete-mixing* [Falkner 2014, Jäger et al. 2024] and is the standard approach for 1D PTES models [Xiang et al. 2022].
+The algorithm conserves $\sum_i m_i T_i$ and has **O(N) complexity**. With constant fluid properties this is exact energy conservation. With `WaterProperties` the reference masses $m_i$ are used as well, and the stored energy changes slightly when an inversion is removed; the effect is of second order in the temperature difference and negligible for the small inversions of normal operation (about 1.5 % of the stored energy in the extreme case of a completely inverted tank). This method is known in the literature as *caloric mixing* or *caloric complete-mixing* [Falkner 2014, Jäger et al. 2024] and is the standard approach for 1D PTES models [Xiang et al. 2022].
 
 **Symbols:**
 
@@ -325,7 +325,7 @@ config = StorageConfig(..., buoyancy=True)    # default
 config = StorageConfig(..., buoyancy=False)   # disable
 ```
 
-> **Benchmark result:** The buoyancy correction reduces MAE against FreeTTES from ~1.38 K to ~1.20 K (N=50, TVD+buoyancy+WaterProperties).
+> **Benchmark result:** In an earlier comparison with FreeTTES the buoyancy correction reduced the MAE of the outlet temperature by about 0.2 K (N=50; see [usage.md](usage.md), section 14).
 
 ---
 
@@ -368,9 +368,9 @@ loss_model = ConstantAmbientLoss(U_loss=0.2, T_ambient=10.0)
 
 ### Model 2: Depth-Dependent Ground Temperature (`GroundTemperatureLoss`)
 
-For buried storage tanks (PTES), the ambient temperature varies with depth. A linear profile is assumed:
+For buried storage tanks (PTES), the ambient temperature varies with depth. The surface temperature decays exponentially towards the deep-ground temperature:
 
-$$T_{\text{ground}}(d) = T_{\text{surf}} + (T_{\text{deep}} - T_{\text{surf}}) \cdot \frac{d}{d_{\text{deep}}}$$
+$$T_{\text{ground}}(d) = T_{\text{deep}} + (T_{\text{surf}} - T_{\text{deep}}) \cdot e^{-d/d_{\text{decay}}}, \qquad d_i = d_{\text{burial}} + (H - z_i)$$
 
 **Symbols:**
 
@@ -378,8 +378,15 @@ $$T_{\text{ground}}(d) = T_{\text{surf}} + (T_{\text{deep}} - T_{\text{surf}}) \
 |---|---|---|
 | $d$ | Depth below ground surface | m |
 | $T_{\text{surf}}$ | Temperature at the ground surface | °C |
-| $T_{\text{deep}}$ | Temperature in the deep ground (below $d_{\text{deep}}$) | °C |
-| $d_{\text{deep}}$ | Depth at which $T_{\text{deep}}$ applies | m |
+| $T_{\text{deep}}$ | Deep-ground temperature, approached for $d \gg d_{\text{decay}}$ | °C |
+| $d_{\text{decay}}$ | Characteristic decay depth (`depth_decay`, default 2 m) | m |
+| $d_{\text{burial}}$ | Depth of the storage top below the surface (`burial_depth`) | m |
+
+```python
+loss_model = GroundTemperatureLoss(
+    U_loss=0.25, burial_depth=0.5, T_surface=8.0, T_deep=11.0, depth_decay=2.0,
+)
+```
 
 ---
 
@@ -526,9 +533,9 @@ conduction and heat-exchanger terms (see below).
 
 The explicit Euler method with upwind discretization is only stable when the **Courant-Friedrichs-Lewy (CFL)** condition is satisfied [Falkner 2014, Jäger et al. 2024]:
 
-$$\text{CFL} = \frac{v \cdot \Delta t}{\Delta z} \leq 1, \qquad v = \frac{\dot{m}_{\text{net}}}{\rho \cdot A}$$
+$$\text{CFL} = \frac{v \cdot \Delta t}{\Delta z} \leq 1, \qquad v = \frac{\dot{m}_{\text{node}}}{\rho \cdot A}$$
 
-This means physically: the fluid may travel at most one node height $\Delta z$ per timestep. The maximum stable timestep is:
+This means physically: the fluid may travel at most one node height $\Delta z$ per timestep. $\dot{m}_\text{node}$ is the largest mass flow leaving a single node. Between ports this is the flow across an interface. At a port at mid-height the flow can split up- and downward (inlet) or come from both sides (outlet); the node then exchanges the whole port flow, up to twice the flow across either interface. The maximum stable timestep is:
 
 $$\Delta t_{\max} = 0.9 \cdot \frac{m_k}{\dot{m}_{\max}}$$
 
@@ -538,9 +545,9 @@ $$\Delta t_{\max} = 0.9 \cdot \frac{m_k}{\dot{m}_{\max}}$$
 
 | Storage | Volume | $\dot{m}_{\max}$ | $\Delta t_{\max}$ |
 |---|---|---|---|
-| Buffer tank | 50 m³ | 5 kg/s | ~130 s |
-| Network heat storage | 500 m³ | 20 kg/s | ~320 s |
-| Large tank (FreeTTES benchmark) | 50 000 m³ | 82 kg/s | ~3 100 s |
+| Buffer tank | 50 m³ | 5 kg/s | ~180 s |
+| Network heat storage | 500 m³ | 20 kg/s | ~440 s |
+| Large tank (FreeTTES benchmark) | 50 000 m³ | 82 kg/s | ~10 700 s |
 
 If the external timestep $\Delta t_\text{ext}$ exceeds the CFL limit, **sub-stepping** is applied automatically *inside* `step()` (config flag `auto_substep`, default `True`). The model computes the smallest number of equal sub-steps that keeps each sub-step at $\text{CFL} \leq 0.9$ and integrates them sequentially:
 
@@ -617,7 +624,7 @@ geom = CylinderGeometry.from_volume(volume=500.0, height=15.0)
 
 ### Truncated Cone (`TruncatedConeGeometry`)
 
-For **pit thermal energy storage (PTES)**, a truncated cone is the typical geometry: the slope angle is typically 30° for V > 10 000 m³ [Xiang et al. 2022]. Cross-sectional and wall areas vary with height; the model integrates these numerically for each node.
+For **pit thermal energy storage (PTES)**, a truncated cone is the typical geometry: the slope angle is typically 30° for V > 10 000 m³ [Xiang et al. 2022]. Cross-sectional and wall areas vary with height; the model integrates these analytically for each node.
 
 ```python
 geom = TruncatedConeGeometry(r_bottom=40.0, r_top=55.0, height=15.0)
@@ -739,7 +746,10 @@ config = StorageConfig(
     diffusor_model=UniformDiffusor(H_zone=1.0),
 )
 storage = ThermalStorage1D(config)
-inputs = StorageInputs(ports=[Port(z=9.5, m_dot=+80.0, T_in=90.0)])
+inputs = StorageInputs(ports=[
+    Port(z=14.5, m_dot=+8.0, T_in=90.0),   # upper diffusor: zone 14.0–15.0 m
+    Port(z=0.5,  m_dot=-8.0),              # lower diffusor: zone 0.0–1.0 m
+])
 ```
 
 ---
@@ -888,9 +898,9 @@ the air-side temperature of the loss model, else `StorageConfig.T_ambient`.
 | [Jäger et al. 2024] | Jäger S., Pabst V., Renze P. (2024). Multizone Modeling for Hybrid Thermal Energy Storage. *Energies 17*, 2854. https://doi.org/10.3390/en17122854 |
 | [Untrau et al. 2023] | Untrau A., Sochard S., Marias F., Reneaume J.-M., Le Roux G.A.C., Serra S. (2023). A fast and accurate 1-dimensional model for dynamic simulation and optimization of a stratified thermal energy storage. *Applied Energy 333*, 120614. https://doi.org/10.1016/j.apenergy.2022.120614 |
 | [Lemelle et al. 2025] | Lemelle A.-G., Lamaison N., Vasset N., Reneaume J.-M., Serra S. (2025). Optimisation of thermal energy storage in district heating networks: Review and comparison of models. *ECOS 2025*, Paris. HAL: hal-05231608. |
-| [Xiang et al. 2022] | Xiang Y., Xie Z., Furbo S., Wang D., Gao M., Fan J. (2022). A comprehensive review on pit thermal energy storage. *Journal of Energy Storage 55*, 105716. https://doi.org/10.1016/j.est.2022.105716 |
+| [Xiang et al. 2022] | Xiang Y., Xie Z., Furbo S., Wang D., Gao M., Fan J. (2022). A comprehensive review on pit thermal energy storage: Technical elements, numerical approaches and recent applications. *Journal of Energy Storage 55*, 105716. https://doi.org/10.1016/j.est.2022.105716 |
 | [Sterner & Stadler 2017] | Sterner M., Stadler I. (eds.) (2017). *Energiespeicher – Bedarf, Technologien, Integration*. 2nd ed. Springer Vieweg. DOI 10.1007/978-3-662-48893-5 |
 | [Weiss et al. 2021] | Weiss J., Ortega-Fernández I., Müller R., Bielsa D., Fluri T. (2021). Improved thermocline initialization through optimized inlet design for single-tank thermal energy storage systems. *Journal of Energy Storage 42*, 103088. https://doi.org/10.1016/j.est.2021.103088 |
-| [Boß et al. 2024] | Boß V., Felsmann C., Narusavicius B., Rühling K. (2024). Planning Tools for Decentralized Heat Supply. *ISEC 2024*. https://doi.org/10.52825/isec.v1i.1110 |
+| [Boß et al. 2024] | Boß V., Felsmann C., Narusavicius B., Rühling K. (2024). Planning Tools for Decentralized Heat Supply: Modeling the Effects of Volatile Renewable Energies. *ISEC 2024*. https://doi.org/10.52825/isec.v1i.1110 |
 | [Rendall et al. 2021] | Rendall J., Karg Bulnes F., Gluesenkamp K., Abu-Heiba A., Worek W., Nawaz K. (2021). A Flow Rate Dependent 1D Model for Thermally Stratified Hot-Water Energy Storage. *Energies 14*, 2611. https://doi.org/10.3390/en14092611 |
-| [Narusavicius et al. 2024] | Narusavicius L., Koch K., Boß V., Felsmann C., Rühling K. (2024). Prediction of the Temperature Field inside a Large-Scale Thermal Energy Storage. *ISEC 2024*. https://doi.org/10.52825/isec.v1i.1109 |
+| [Narusavicius et al. 2024] | Narusavicius B., Koch F., Matthees A., Stange P., Rühling K. (2024). Prediction of the Temperature Field Development in Large Heat Storage Tanks for Integration in Network Simulation. *Solarthermie-Symposium Proceedings 1*. https://doi.org/10.52825/st-symposium.v1i.1350 |

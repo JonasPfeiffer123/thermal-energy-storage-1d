@@ -114,8 +114,9 @@ ThermalStorage1D.__init__()
         └──────────────────────────────────────────────────┘
 
 storage.step(state, dt, inputs)
-    ├── _validate_inputs()               dt > 0, finite port / HX values
+    ├── _validate_inputs()               dt > 0, finite state, port and HX values
     ├── Explicit + auto_substep: _required_substeps()
+    │       ├── _max_node_throughflow()  largest flow leaving a node
     │       └── _stability_numbers()     CFL <= 0.9 and CFL + conduction/HX <= 1
     └── _step_single(state, dt_sub, inputs)   (once, or n_sub times)
         ├── _port_flows()                Port sources S, inter-node flows F, inlet T
@@ -151,9 +152,10 @@ correction, matrix assembly and Thomas algorithm, convective adjustment,
 port → node mapping) are computed once, and NumPy is used where its pairwise
 summation defines the result (`T_mean`, mean cp, `Q_loss`, stored energy).
 Every kernel performs the floating-point operations of the former array code
-in the same order, so results are bit-identical to v1.0.0:
+in the same order, so the kernels are bit-identical to that array code:
 `tests/test_golden_master.py` compares complete one-year trajectories of 133
-configurations, `tests/test_kernels.py` the kernels against the former array
+configurations with a recorded reference (re-recorded when a release changes
+results on purpose, see `CHANGELOG.md`), `tests/test_kernels.py` the kernels against the former array
 implementations. The loss models stay on NumPy with as few calls per step as
 possible (`TransientGroundLoss.advance()` updates all ground layers in one
 array expression); `tests/test_losses.py` checks them bit for bit against
@@ -184,7 +186,7 @@ input `StorageInputs.T_ambient`.
 
 ### StorageConfig
 
-All parameters are validated at construction time (`_validate_config`). Geometry, fluid, and loss model are passed as objects; if missing, default objects are constructed from scalar parameters (backwards compatibility).
+A plain dataclass; the parameters are validated when `ThermalStorage1D(config)` is constructed (`_validate_config`). Geometry, fluid, and loss model are passed as objects; if missing, default objects are constructed from scalar parameters (backwards compatibility).
 
 Relevant fields:
 
@@ -255,7 +257,7 @@ one step.
 ```python
 @dataclass
 class StorageOutputs:
-    port_temperatures:      list[float]  # Outlet temperature per outlet port [°C]
+    port_temperatures:      list[float]  # One temperature per port, in port order [°C]
     Q_loss:                 float        # Heat loss applied in the step [W]
     state:                  StorageState # New state after the timestep
     hx_outlet_temperatures: list[float]  # External outlet temperature per HX port [°C]
@@ -326,7 +328,9 @@ The model can be extended by implementing the abstract interfaces without modify
 
 ```python
 class MyGeometry(GeometryModel):
+    @property
     def volume(self) -> float: ...
+    @property
     def height(self) -> float: ...
     def A_cross(self, z: float) -> float: ...
     def A_cross_nodes(self, n_nodes: int) -> np.ndarray: ...
@@ -396,8 +400,9 @@ class GaussianDiffusor(DiffusorModel):
     def node_weights(self, port, node_heights) -> list[tuple[int, float]]:
         dists = np.abs(node_heights - port.z)
         w = np.exp(-0.5 * (dists / self.sigma) ** 2)
-        w /= w.sum()
-        return [(int(i), float(w[i])) for i in range(len(node_heights)) if w[i] > 1e-6]
+        w[w <= 1e-6] = 0.0      # skip negligible nodes ...
+        w /= w.sum()            # ... and normalise: the weights must sum to 1
+        return [(int(i), float(w[i])) for i in np.flatnonzero(w)]
 
 config = StorageConfig(..., diffusor_model=GaussianDiffusor(sigma=1.0))
 ```
