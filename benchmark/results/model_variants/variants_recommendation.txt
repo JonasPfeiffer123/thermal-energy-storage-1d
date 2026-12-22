@@ -11,8 +11,9 @@ Context
 
 Stability requirement
 ---------------------
-  Explicit solvers require sub-stepping for fine grids (CFL condition).
-  For dt = 3600 s and N >= 50, multiple substeps are needed → overhead.
+  Explicit solvers require sub-stepping for fine grids (CFL condition):
+  for dt = 3600 s and the flow of this benchmark from N ≈ 150 on;
+  earlier for smaller tanks or larger flows.
   Implicit solvers are unconditionally stable → no sub-stepping, no
   risk with variable network time steps.
   RECOMMENDATION: Implicit Euler for coupling.

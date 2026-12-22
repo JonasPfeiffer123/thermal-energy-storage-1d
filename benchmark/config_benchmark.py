@@ -1,9 +1,9 @@
 """
-Shared simulation parameters for all benchmark scripts.
+Simulation parameters of the comparison with FreeTTES.
 
 All values match the FreeTTES reference configuration (config.json;
 FreeTTES: BSD 3-Clause License, see NOTICE.md).
-Changes here affect benchmark_model_variants.py and benchmark_scenarios.py.
+Used by benchmark_model_variants.py.
 """
 
 import numpy as np
