@@ -12,7 +12,7 @@ time steps of 3600 s.
 
 Scenario
 --------
-    Identical to the FreeTTES benchmark (benchmark_comparison.py):
+    Tank and flows of the FreeTTES reference configuration (config_benchmark.py):
     Phase 1 – Charging (t =  0 .. 23 h): 300 m³/h @ 90 °C
     Phase 2 – Idle     (t = 24 .. 35 h): no flow
     Phase 3 – Discharging (t = 36 .. 59 h): 300 m³/h @ 60 °C
@@ -1107,6 +1107,13 @@ def print_and_save_recommendation(all_results: list[dict],
     zerod = next((r for r in all_results if r["n_nodes"] == 1), None)
     zerod_metrics = compute_metrics(zerod, reference) if (zerod and reference) else {}
 
+    # Grid from which the explicit solver sub-steps (dt_max is proportional to 1/N)
+    n_limit = min(
+        (r["n_nodes"] * r["dt_max_s"] / DT_S for r in all_results
+         if r["solver"] == "explicit" and r["n_nodes"] > 1),
+        default=float("nan"),
+    )
+
     lines = [
         "=" * 70,
         "RECOMMENDATION: Model choice for co-simulation with district heating network",
@@ -1121,8 +1128,9 @@ def print_and_save_recommendation(all_results: list[dict],
         "",
         "Stability requirement",
         "---------------------",
-        "  Explicit solvers require sub-stepping for fine grids (CFL condition).",
-        "  For dt = 3600 s and N >= 50, multiple substeps are needed → overhead.",
+        "  Explicit solvers require sub-stepping for fine grids (CFL condition):",
+        f"  for dt = {DT_S:.0f} s and the flow of this benchmark from N ≈ {n_limit:.0f} on;",
+        "  earlier for smaller tanks or larger flows.",
         "  Implicit solvers are unconditionally stable → no sub-stepping, no",
         "  risk with variable network time steps.",
         "  RECOMMENDATION: Implicit Euler for coupling.",

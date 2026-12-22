@@ -462,10 +462,14 @@ def plot_timeseries(df, T_sim_top, T_sim_mid, T_sim_bot, tag: str = "") -> None:
     df_h = df[[A_COL_TOP, A_COL_MID, A_COL_BOT]].resample("1h").mean()
 
     fig, axes = plt.subplots(3, 1, figsize=(14, 10), sharex=True)
+    z_sensor = dict(zip(A_COLS, A_HEIGHTS))   # height above bottom [m]
     specs = [
-        ("Top    (A_00.25m, 13.75 m)", "T_top_sim", A_COL_TOP, "tab:red"),
-        ("Middle (A_06.50m,  7.50 m)", "T_mid_sim", A_COL_MID, "tab:orange"),
-        ("Bottom (A_13.80m,  0.20 m)", "T_bot_sim", A_COL_BOT, "tab:blue"),
+        (f"{name} ({col}, {z_sensor[col]:.2f} m above bottom)", col_sim, col, color)
+        for name, col_sim, col, color in [
+            ("Top", "T_top_sim", A_COL_TOP, "tab:red"),
+            ("Middle", "T_mid_sim", A_COL_MID, "tab:orange"),
+            ("Bottom", "T_bot_sim", A_COL_BOT, "tab:blue"),
+        ]
     ]
     for ax, (label, col_sim, col_meas, color) in zip(axes, specs):
         ax.plot(df_h.index, df_h[col_meas], color="black", lw=0.8,

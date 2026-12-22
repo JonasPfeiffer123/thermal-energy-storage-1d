@@ -108,8 +108,8 @@ def print_step_info(
     state: StorageState,
 ) -> None:
     """Print the key quantities of a timestep in formatted form."""
-    m_c = sum(p.m_dot for p in inputs.ports if p.m_dot > 0 and "charge" in p.label)
-    m_d = sum(p.m_dot for p in inputs.ports if p.m_dot > 0 and "discharge" in p.label)
+    m_c = sum(p.m_dot for p in inputs.ports if p.label == "charge_in")
+    m_d = sum(p.m_dot for p in inputs.ports if p.label == "discharge_in")
     T_c_in = next((p.T_in for p in inputs.ports if p.label == "charge_in"), 0.0)
     T_d_in = next((p.T_in for p in inputs.ports if p.label == "discharge_in"), 0.0)
 
@@ -122,7 +122,7 @@ def print_step_info(
         f"Q={Q_charge/1e3:.1f} kW | "
         f"m_dis={m_d:.1f} kg/s T_in={T_d_in:.1f} C -> T_out={T_d_str} C "
         f"Q={Q_discharge/1e3:.1f} kW | "
-        f"Q_loss={Q_loss/1e3:.2f} kW | SOC={state.T_mean:.1f}°C"
+        f"Q_loss={Q_loss/1e3:.2f} kW | T_mean={state.T_mean:.1f} C"
     )
 
 

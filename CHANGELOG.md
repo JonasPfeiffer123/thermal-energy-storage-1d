@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Exports contain every step, also with "UI update every n steps", and are
     not affected by later changes to the configuration.
   - The label of the PTES preset states its actual volume (~107,000 m³).
+- `examples/example_simulation.py` printed the sum of both flows as charging
+  flow in simultaneous operation, and the mean temperature as SOC.
+- Høje Taastrup time-series plot: sensor names and heights in the titles
+  match the plotted data (the data and errors are unchanged).
+- `benchmark_model_variants.py`: the recommendation states the grid from
+  which the explicit solver needs sub-steps (N ≈ 150, not N ≥ 50).
 
 ### Changed
 - `StorageInputs.two_port()` raises `ValueError` for negative or NaN mass
