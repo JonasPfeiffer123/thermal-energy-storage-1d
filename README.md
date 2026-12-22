@@ -88,8 +88,9 @@ thermal-energy-storage-1d/
 │   ├── losses.py                  # ConstantAmbientLoss, GroundTemperatureLoss, …
 │   ├── ports.py                   # Port, HeatExchangerPort
 │   ├── diffusors.py               # PointDiffusor, UniformDiffusor
-│   ├── solver.py                  # Explicit/Implicit Euler solvers
-│   ├── model.py                   # ThermalStorage1D (main class)
+│   ├── solver.py                  # ThermalStorage1D: explicit/implicit Euler solvers
+│   ├── _kernels.py                # Per-step loops (TVD, TDMA, buoyancy)
+│   ├── model.py                   # Re-export of ThermalStorage1D
 │   └── presets.py                 # StoragePresets factory
 ├── run_ui.py                      # UI entry point
 ├── ui/                            # Qt (PySide6) UI components
@@ -102,11 +103,20 @@ thermal-energy-storage-1d/
 │   ├── benchmark_model_variants.py  # 0D–1D accuracy vs. speed comparison
 │   ├── dronninglund_validation.py # Validation vs. Dronninglund PTES 2014
 │   ├── hoje_taastrup_validation.py  # Validation vs. Høje Taastrup PTES 2024
+│   ├── benchmark_step_performance.py  # Wall-clock cost of one step()
+│   ├── compare_runs.py            # Compare named benchmark runs
 │   └── results/                   # Pre-computed plots and CSVs
 ├── docs/
 │   ├── physics.md                 # Physical model derivation
 │   ├── architecture.md            # Class hierarchy and data flow
-│   └── usage.md                   # Usage guide with examples
+│   ├── usage.md                   # Usage guide with examples
+│   └── ui.md                      # User guide of the Qt UI
+├── tests/                         # Test suite incl. golden-master reference
+├── CHANGELOG.md
+├── CITATION.cff
+├── LICENSE
+├── NOTICE.md                      # Attribution of FreeTTES
+├── pyproject.toml
 ├── requirements.txt
 └── requirements_ui.txt
 ```
@@ -147,7 +157,7 @@ Pre-computed results are in `benchmark/results/`.
 
 ### FreeTTES reference comparison
 
-Both scripts optionally compare against [FreeTTES](https://github.com/gewv-tu-dresden/FreeTTES) (Lagrangian segment model, TU Dresden). Pass the path at the command line:
+`benchmark_model_variants.py` optionally compares against [FreeTTES](https://github.com/gewv-tu-dresden/FreeTTES) (Lagrangian segment model, TU Dresden). Pass the path at the command line:
 
 ```bash
 python benchmark/benchmark_model_variants.py --freetttes-src /path/to/FreeTTES/src

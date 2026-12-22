@@ -104,13 +104,25 @@ StorageConfig(
     advection_scheme = "tvd",      # "tvd" (default) or "upwind"
     buoyancy         = True,       # Convective adjustment (buoyancy)
     solver           = "explicit", # "explicit" (default) or "implicit" (TDMA)
+    auto_substep     = True,       # Explicit solver: sub-step within the stability limit
     diffusor_model   = PointDiffusor(),  # or UniformDiffusor(H_zone=1.0)
 
     # ── Initial profile (optional) ─────────────────────────────────────────────
     T_ground        = None,     # °C  Ground temperature for initialization gradient
-    z_ground_layer  = None,     # m   Gradient layer height from bottom
+    z_ground_layer  = 2.0,      # m   Gradient layer height from bottom (used with T_ground)
+
+    # ── Headspace (optional, see section 10) ───────────────────────────────────
+    headspace         = False,  #        Gas space above the water surface
+    T_headspace_init  = 99.0,   # °C
+    H_headspace       = 0.5,    # m
+    U_roof            = 0.2,    # W/(m²·K)
+    h_headspace_water = 5.0,    # W/(m²·K)
+    rho_headspace     = 2400.0, # kg/m³  (concrete roof)
+    cp_headspace      = 880.0,  # J/(kg·K)
 )
 ```
+
+The parameters are checked when `ThermalStorage1D(config)` is constructed.
 
 ### Recommended Values for Grid Resolution
 
@@ -120,7 +132,7 @@ StorageConfig(
 | Standard co-simulation | 20–50 | 0.3–0.8 m | 60–300 s |
 | High accuracy | 50–200 | 0.08–0.3 m | 10–120 s |
 
-**Rule of thumb:** N=50 offers a good trade-off between accuracy (~1.2 K MAE against FreeTTES) and computation time (~0.25 ms/step).
+**Rule of thumb:** N=50 offers a good trade-off between accuracy (~1.2 K MAE in an earlier comparison with FreeTTES, see section 13) and computation time (~0.1 ms/step).
 
 ---
 
@@ -380,7 +392,7 @@ tes = ThermalStorage1D.from_preset(
 tes = ThermalStorage1D.from_preset(
     "steel_tank_buried",
     volume=2000.0, height=20.0,
-    T_surface=8.0, T_deep=12.0, depth_deep=10.0,
+    T_surface=8.0, T_deep=12.0, depth_decay=2.0,
 )
 
 # Pit thermal energy storage (PTES, truncated cone)
@@ -420,9 +432,14 @@ config = StorageConfig(
 
 Distributes flow uniformly across all nodes within a zone `H_zone` around the port position. If no node falls in the zone, falls back to the nearest node.
 
-**Recommendation:** `UniformDiffusor(H_zone=H_diffusor)` with the physical diffusor height (e.g. 1.0 m for the FreeTTES tank). Reduces MAE at N=200 from 0.93 K to 0.67 K against FreeTTES.
+**Recommendation:** `UniformDiffusor(H_zone=H_diffusor)` with the physical diffusor height (e.g. 1.0 m for the FreeTTES tank). In an earlier comparison with FreeTTES this reduced the MAE at N=200 from 0.93 K to 0.67 K.
 
 ### Validation Results: Diffusor Model Comparison
+
+> The results with FreeTTES in this table come from earlier runs with a local
+> FreeTTES installation. They are not part of `benchmark/results/`, which
+> holds a run without FreeTTES, and the step times predate later performance work
+> (current times: `benchmark/results/model_variants/variants_table.csv`).
 
 | Model | Diffusor | MAE T_outlet [K] | Avg time [ms/step] |
 |---|---|---|---|
@@ -448,8 +465,9 @@ class GaussianDiffusor(DiffusorModel):
     def node_weights(self, port, node_heights) -> list[tuple[int, float]]:
         dists = np.abs(node_heights - port.z)
         w = np.exp(-0.5 * (dists / self.sigma) ** 2)
-        w /= w.sum()
-        return [(int(i), float(w[i])) for i in range(len(node_heights)) if w[i] > 1e-6]
+        w[w <= 1e-6] = 0.0      # skip negligible nodes ...
+        w /= w.sum()            # ... and normalise: the weights must sum to 1
+        return [(int(i), float(w[i])) for i in np.flatnonzero(w)]
 
 config = StorageConfig(..., diffusor_model=GaussianDiffusor(sigma=0.5))
 ```
@@ -644,7 +662,7 @@ The preset dropdown in the upper left loads preconfigured storages:
 |---|---|---|
 | Steel tank, free-standing, 500 m³ | Cylinder, V=500 m³, H=15 m | Constant ambient, U=0.3 W/(m²·K) |
 | Steel tank, buried, 1000 m³ | Cylinder, V=1000 m³, H=15 m | Ground temperature |
-| PTES pit storage | Truncated cone, r_b=40 m, r_t=55 m, H=15 m | SplitAmbientLoss |
+| PTES pit storage, ~107,000 m³ | Truncated cone, r_b=40 m, r_t=55 m, H=15 m | Ground temperature |
 
 ### Scenario Editor
 
@@ -652,7 +670,7 @@ A table in the lower area defines simulation phases:
 
 | Column | Meaning |
 |---|---|
-| Mode | Charge / Discharge / Both / Idle |
+| Mode | Idle / Charging / Discharging / Simultaneous |
 | Duration [h] | Phase duration in hours |
 | ṁ_charge / ṁ_discharge [kg/s] | Mass flows |
 | T_charge_in / T_discharge_in [°C] | Inlet temperatures |
@@ -674,36 +692,22 @@ The 3D visualization is updated at ~3 Hz during simulation (throttled to avoid U
 
 | Tab | Contents |
 |---|---|
-| **Profile T(z)** | Current temperature profile over storage height; previous phase as dashed ghost line |
+| **Profile T(z)** | Current temperature profile over storage height; previously displayed profile in grey |
 | **Temperatures** | T_top, T_mid, T_bottom and T_outlet as time series |
 | **Power** | Q_charge, Q_discharge, Q_loss in kW |
 | **State of charge** | SOC in % (based on T_min / T_max from simulation settings) |
 
 ### Export
 
-**File → Export Results** offers two formats:
-
-**CSV** — one row per timestep, columns:
-
-```
-time_s, time_h, T_top, T_mid, T_bot, Q_loss, SOC, T_node_0, T_node_1, …
-```
-
-**JSON** — complete configuration + all timesteps:
-
-```json
-{
-  "config": { "geometry": {...}, "loss_model": {...}, ... },
-  "steps": [
-    {"time_s": 0, "T": [90.0, 89.5, ...], "Q_loss": 1234.5, "SOC": 0.98},
-    ...
-  ]
-}
-```
+**File → Export** writes every simulated timestep as CSV (`;`-separated) or as
+JSON (configuration and timesteps). The formats are described in
+[ui.md](ui.md#8-export).
 
 ### Save and Load Configuration
 
-**File → Save / Load Configuration** saves the current storage parameterization as a JSON file and can be restored in a later session.
+**File → Save …** stores the current storage parameterization as a JSON file,
+**File → Open …** restores it; it also reads the configuration from exported
+JSON results.
 
 ---
 
@@ -728,7 +732,7 @@ The benchmark scripts compare the model against [FreeTTES](https://github.com/ge
 
 ### Prerequisites
 
-- FreeTTES installed locally; configure `FREETTTES_SRC` path at the top of the script
+- FreeTTES installed locally; pass its `src` directory with `--freetttes-src PATH`
 - Run from the project root
 
 ### Basic Usage
@@ -739,10 +743,6 @@ python benchmark/benchmark_model_variants.py
 
 # Without FreeTTES reference:
 python benchmark/benchmark_model_variants.py --no-freetttes
-
-# Multi-scenario benchmark (weekly, fast-switching):
-python benchmark/benchmark_scenarios.py
-python benchmark/benchmark_scenarios.py --no-freetttes
 ```
 
 ### Benchmark Scenario
@@ -757,7 +757,12 @@ The benchmark scenario matches the FreeTTES reference case:
 
 Initial profile: uniform temperature or FreeTTES-compatible initialization with ground temperature gradient (T_ground = 22.35 °C at z = 0).
 
-### Validation Results (current state)
+### Validation Results
+
+> The results with FreeTTES in these tables come from earlier runs with a local
+> FreeTTES installation. They are not part of `benchmark/results/`, which
+> holds a run without FreeTTES, and the step times predate later performance work
+> (current times: `benchmark/results/model_variants/variants_table.csv`).
 
 Standard configuration (TVD + buoyancy + PointDiffusor):
 
@@ -784,7 +789,9 @@ Remaining deviation (~0.7 K) is due to model differences intentionally not imple
 python benchmark/benchmark_model_variants.py
 ```
 
-Tests all **model variants** combining three binary model flags (N=50):
+The script compares the variants listed in its docstring (0D, grid, solver,
+advection scheme, headspace). The following ablation of three binary model
+flags (N=50) was done with an earlier version of it:
 
 | Dimension | Level 0 | Level 1 |
 |---|---|---|
@@ -792,7 +799,12 @@ Tests all **model variants** combining three binary model flags (N=50):
 | Buoyancy | off (`buoyancy=False`) | on (`buoyancy=True`) |
 | Fluid properties | `ConstantFluidProperties` | `WaterProperties` |
 
-### Result (typical, with FreeTTES reference)
+### Result (with FreeTTES reference)
+
+> The results with FreeTTES in this table come from earlier runs with a local
+> FreeTTES installation. They are not part of `benchmark/results/`, which
+> holds a run without FreeTTES, and the step times predate later performance work
+> (current times: `benchmark/results/model_variants/variants_table.csv`).
 
 | Variant | MAE [K] | Avg time [ms] | Verdict |
 |---|---|---|---|

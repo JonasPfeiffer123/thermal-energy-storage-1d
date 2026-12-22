@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   match the plotted data (the data and errors are unchanged).
 - `benchmark_model_variants.py`: the recommendation states the grid from
   which the explicit solver needs sub-steps (N ≈ 150, not N ≥ 50).
+- Documentation: exponential ground-temperature profile of
+  `GroundTemperatureLoss`, sign of the advection term, maximum timesteps,
+  custom geometry and diffusor examples, parameters and preset arguments,
+  UI menus and export formats; references with a wrong DOI or incomplete
+  title corrected; results of earlier FreeTTES runs marked as such.
 
 ### Changed
 - `StorageInputs.two_port()` raises `ValueError` for negative or NaN mass
@@ -45,10 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bottom).
 - `step()` raises `ValueError` for non-finite state temperatures and warns
   once per storage about ports or heat exchangers outside the tank.
-- Loss models and geometries reject NaN parameters.
+- Loss models, geometries and `UniformDiffusor` reject NaN parameters.
 
 ### Added
 - Tests of the user interface, run in CI without a display.
+- `MANIFEST.in`: the source distribution contains the complete test suite
+  (fixtures and golden-master reference were missing).
 
 ## [2.1.0] - 2026-11-12
 
