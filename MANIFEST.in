@@ -1,0 +1,5 @@
+# Complete test suite in the source distribution (setuptools adds only
+# tests/test_*.py by itself).
+include conftest.py tests/__init__.py tests/conftest.py tests/_helpers.py
+recursive-include tests/golden *.py *.npz
+include CHANGELOG.md CITATION.cff

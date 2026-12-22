@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proceedings (Pfeiffer & Kunick) in the README publications and the
   `CITATION.cff` references; the EuroSun 2026 poster is now listed there
   as its own entry.
+- Tests of the user interface, run in CI without a display.
+- `MANIFEST.in`: the source distribution contains the complete test suite
+  (fixtures and golden-master reference were missing).
 
 ### Fixed
 - Explicit solver: the sub-step criterion used the largest flow across an
@@ -57,11 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `step()` raises `ValueError` for non-finite state temperatures and warns
   once per storage about ports or heat exchangers outside the tank.
 - Loss models, geometries and `UniformDiffusor` reject NaN parameters.
-
-### Added
-- Tests of the user interface, run in CI without a display.
-- `MANIFEST.in`: the source distribution contains the complete test suite
-  (fixtures and golden-master reference were missing).
 
 ## [2.1.0] - 2026-11-12
 

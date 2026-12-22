@@ -114,7 +114,7 @@ class UniformDiffusor(DiffusorModel):
     """
 
     def __init__(self, H_zone: float) -> None:
-        if H_zone <= 0.0:
+        if not H_zone > 0.0:   # also rejects NaN
             raise ValueError(f"H_zone must be positive, but is {H_zone}.")
         self.H_zone = float(H_zone)
 
