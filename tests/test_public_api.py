@@ -26,6 +26,7 @@ from thermal_energy_storage_model import (
     ThermalStorage1D,
     TruncatedConeGeometry,
     TruncatedPyramidGeometry,
+    UniformDiffusor,
     WaterProperties,
 )
 
@@ -249,6 +250,7 @@ def test_positions_at_the_tank_ends_do_not_warn(make_storage):
     lambda: ConstantAmbientLoss(math.nan, 10.0),
     lambda: SplitAmbientLoss(0.1, math.nan, 10.0),
     lambda: GroundTemperatureLoss(0.1, math.nan, 8.0, 10.0),
+    lambda: UniformDiffusor(math.nan),
     lambda: CylinderGeometry(math.nan, 5.0),
     lambda: CylinderGeometry.from_volume(math.nan, 5.0),
     lambda: TruncatedConeGeometry(10.0, math.nan, 5.0),
