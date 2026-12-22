@@ -88,15 +88,21 @@ this period the storage was presumably in standby or heat pump operation
 
 ## Context in the literature
 
-Ochs et al. 2021 report MAE values of 2–10 K for various 1D and layered
-models at Dronninglund without calibration. For comparison, Narusavicius et al.
-2024 (https://doi.org/10.52825/st-symposium.v1i.1350) consider an absolute
-deviation below 1 K from measured temperature profiles as good performance of
-FreeTTES; this refers to large steel tanks, with a model that includes the
-inversion plume and parameters chosen from measurements. The 4.65 K
-(total) achieved here without any calibration and using purely physically
-motivated parameters is within the expected range for uncalibrated 1D-FV
-models.
+The 4.65 K (total) were achieved without any calibration, using purely
+physically motivated parameters. No published temperature errors of
+uncalibrated 1D models at Dronninglund are available here for a direct
+comparison. Related work:
+
+- Ochs et al. (IRES 2021, https://doi.org/10.2991/ahe.k.220301.005) compare
+  models of large-scale storages in COMSOL, TRNSYS, Modelica and
+  MATLAB/Simulink with each other, after several calibration rounds. They
+  report thermal losses and temperature stratification, but no temperature
+  errors against measurements.
+- Narusavicius et al. (2024, https://doi.org/10.52825/st-symposium.v1i.1350)
+  consider an absolute deviation below 1 K from measured temperature profiles
+  as good performance of FreeTTES. This refers to large steel tanks, with a
+  model that includes the inversion plume and parameters chosen from
+  measurements.
 
 ---
 
