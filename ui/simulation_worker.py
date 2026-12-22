@@ -7,6 +7,7 @@ user interface remains responsive during computation.
 
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,29 +78,56 @@ class SimPhase:
         return f"{labels.get(self.mode, self.mode)} ({h:.1f} h)"
 
 
+def loop_quantities(
+    inputs: StorageInputs, outputs: StorageOutputs, cp: float,
+) -> tuple[float, float, float]:
+    """
+    Charging power, discharging power and outlet temperature of one step.
+
+    The powers are the net enthalpy flows of the two loops [W],
+    ``cp · Σ ṁ·T`` over the ports of the loop, from the flows and outlet
+    temperatures the model used in this step. Charging power is positive when
+    the loop heats the storage, discharging power when it cools it. The
+    outlet temperature [°C] is that of the discharging loop, else of the
+    charging loop, and NaN without flow.
+    """
+    Q_charge = Q_discharge = 0.0
+    T_outlet = math.nan
+    for port, T_port in zip(inputs.ports, outputs.port_temperatures):
+        H_flow = port.m_dot * cp * (port.T_in if port.m_dot > 0.0 else T_port)
+        if port.label.startswith("discharge"):
+            Q_discharge -= H_flow
+        else:
+            Q_charge += H_flow
+        if port.m_dot < 0.0:
+            T_outlet = T_port   # two_port() lists the discharging loop last
+    return Q_charge, Q_discharge, T_outlet
+
+
 class SimulationWorker(QThread):
     """
     Runs the thermal storage simulation in a separate QThread.
 
     Signals
     -------
-    step_complete(float, StorageState, StorageOutputs)
-        Emitted after each simulated timestep.
-        Contains: simulation time [s], new state, outputs.
+    step_complete(float, StorageState, StorageInputs, StorageOutputs)
+        Emitted after every ``update_every_n``-th timestep.
+        Contains: simulation time [s], new state, inputs, outputs.
     phase_started(int, str)
         Emitted at the start of each phase.
         Contains: phase index, operating mode label.
     progress_updated(int)
         Progress 0–100 %.
     simulation_finished(list, list)
-        Completion with complete state and output lists. (Named so that it
+        Last signal of a run without error, with the complete state and
+        output lists; :attr:`stopped` tells whether it was aborted. (Named so that it
         does not shadow ``QThread.finished``, which Qt emits itself when
         ``run()`` returns.)
     error_occurred(str)
         Error message on unexpected exceptions.
     """
 
-    step_complete = Signal(float, object, object)
+    step_complete = Signal(float, object, object, object)
     phase_started = Signal(int, str)
     progress_updated = Signal(int)
     # ``object``, not ``list``: PySide6 would convert a ``list`` argument to a
@@ -147,6 +175,11 @@ class SimulationWorker(QThread):
         self._stop_flag = False
         self._all_states: list[StorageState] = []
         self._all_outputs: list[StorageOutputs] = []
+
+    @property
+    def stopped(self) -> bool:
+        """True if :meth:`stop` was called."""
+        return self._stop_flag
 
     def pause(self):
         """Pause the simulation."""
@@ -202,7 +235,7 @@ class SimulationWorker(QThread):
 
                     # UI update only every update_every_n steps
                     if step_counter % self.update_every_n == 0:
-                        self.step_complete.emit(state.time, state, outputs)
+                        self.step_complete.emit(state.time, state, inputs, outputs)
 
                     # Progress bar
                     progress = int(100 * elapsed / total_duration)
@@ -214,6 +247,7 @@ class SimulationWorker(QThread):
                     self.step_complete.emit(
                         self._all_states[-1].time,
                         self._all_states[-1],
+                        inputs,
                         self._all_outputs[-1],
                     )
                 self.progress_updated.emit(100)
