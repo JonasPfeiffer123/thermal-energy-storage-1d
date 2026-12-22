@@ -19,8 +19,8 @@ authors:
     city: Zittau
     country: DE
     website: "https://www.hszg.de"
-version: 2.1.0
-date-released: "2026-11-12"
+version: 2.2.0
+date-released: "2026-12-22"
 license: MIT
 repository-code: "https://github.com/JonasPfeiffer123/thermal-energy-storage-1d"
 url: "https://github.com/JonasPfeiffer123/thermal-energy-storage-1d"

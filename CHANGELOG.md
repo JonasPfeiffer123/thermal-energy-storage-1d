@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-22
+
+Corrects the explicit solver for ports at mid-height and rejects inputs that
+were silently misinterpreted; fixes the UI, the scripts and the documentation.
+Results of the implicit solver are unchanged.
+
+### Upgrading from 2.1
+- Explicit solver with ports at mid-height: results change (see *Fixed*).
+- `StorageInputs.two_port()` and `step()` raise `ValueError` for inputs they
+  used to accept silently (see *Changed*). Negative mass flows no longer mean
+  "loop off": pass 0.
+
 ### Added
 - Forthcoming peer-reviewed paper in the EuroSun 2026 conference
   proceedings (Pfeiffer & Kunick) in the README publications and the
@@ -338,7 +350,8 @@ Archived on Zenodo: [10.5281/zenodo.20595165](https://doi.org/10.5281/zenodo.205
   this model (accepted; full paper forthcoming).
 - CI workflow running the test suite on push and pull request.
 
-[Unreleased]: https://github.com/JonasPfeiffer123/thermal-energy-storage-1d/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/JonasPfeiffer123/thermal-energy-storage-1d/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/JonasPfeiffer123/thermal-energy-storage-1d/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/JonasPfeiffer123/thermal-energy-storage-1d/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/JonasPfeiffer123/thermal-energy-storage-1d/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/JonasPfeiffer123/thermal-energy-storage-1d/compare/v1.0.0...v1.1.0
