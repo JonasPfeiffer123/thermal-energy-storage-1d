@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 import pytest
 
-from thermal_energy_storage_model import StorageInputs
+from thermal_energy_storage_model import Port, StorageInputs
 
 
 def _cfl_violating_inputs():
@@ -135,3 +135,57 @@ def test_substepped_end_time_is_exact(make_storage):
     assert storage._required_substeps(state, 3600.0, _cfl_violating_inputs().ports) > 2
     out = storage.step(state, dt=3600.0, inputs=_cfl_violating_inputs())
     assert out.state.time == 0.1 + 3600.0
+
+
+# ---------------------------------------------------------------------------
+# Ports at mid-height: flow splitting or joining at a node
+# ---------------------------------------------------------------------------
+# The node of a mid-height port exchanges its whole port flow with both
+# neighbours, twice the flow across each interface. The Courant number used
+# the interface flow only: with a true node Courant number of 1.8 a 20 °C
+# inlet cooled a 60 °C tank to -12 °C.
+
+# 100 m³, 20 nodes: the 10 kg/s port flow passes a node in 489 s; the
+# interface flow of 5 kg/s in 978 s, so dt = 880 s looked like CFL = 0.9.
+_DT_MID = 880.0
+
+
+@pytest.mark.parametrize("scheme", ["upwind", "tvd"])
+@pytest.mark.parametrize("T_in", [20.0, 90.0])
+@pytest.mark.parametrize("z", [2.5, 1.2])
+def test_mid_height_inlet_stays_within_physical_bounds(make_storage, scheme, T_in, z):
+    # buoyancy=False: the convective adjustment would hide the overshoot
+    storage = make_storage(solver="explicit", advection_scheme=scheme,
+                           buoyancy=False, U_loss=0.0)
+    ports = [Port(z=z, m_dot=10.0, T_in=T_in), Port(z=5.0, m_dot=-5.0),
+             Port(z=0.0, m_dot=-5.0)]
+    state = storage.initialize(T_init=60.0)
+    for _ in range(20):
+        state = storage.step(state, dt=_DT_MID, inputs=StorageInputs(ports=ports)).state
+        assert state.temperatures.min() >= min(T_in, 60.0) - 1e-9
+        assert state.temperatures.max() <= max(T_in, 60.0) + 1e-9
+
+
+@pytest.mark.parametrize("ports", [
+    [Port(2.5, 10.0, 70.0), Port(5.0, -5.0), Port(0.0, -5.0)],        # split
+    [Port(5.0, 5.0, 90.0), Port(0.0, 5.0, 30.0), Port(2.5, -10.0)],   # join
+], ids=["split", "join"])
+def test_node_throughflow_sets_the_substep_count(make_storage, ports):
+    storage = make_storage(solver="explicit")
+    state = storage.initialize(T_init=60.0)
+    S, F, _, _, nodes, _ = storage._port_flows(ports)
+    assert max(map(abs, F)) == pytest.approx(5.0)
+    assert storage._max_node_throughflow(S, F, nodes) == pytest.approx(10.0)
+    assert storage._required_substeps(state, _DT_MID, ports) == 2
+
+    raw = make_storage(solver="explicit", auto_substep=False)
+    with pytest.warns(RuntimeWarning, match="stability limit"):
+        raw.step(raw.initialize(T_init=60.0), _DT_MID, StorageInputs(ports=ports))
+
+
+def test_through_flow_past_a_side_outlet_is_unchanged(make_storage):
+    """Partial withdrawal at mid-height: no node exceeds the interface flow."""
+    storage = make_storage(solver="explicit")
+    S, F, _, _, nodes, _ = storage._port_flows(
+        [Port(5.0, 10.0, 90.0), Port(2.5, -4.0), Port(0.0, -6.0)])
+    assert storage._max_node_throughflow(S, F, nodes) == max(map(abs, F))

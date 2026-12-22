@@ -646,8 +646,9 @@ class ThermalStorage1D:
         Parameters
         ----------
         m_dot_max : float
-            Maximum expected mass flow rate (from one loop or
-            their net difference) [kg/s].
+            Maximum expected mass flow rate through a node [kg/s]: the flow
+            of one loop or the net difference of several. For a port at
+            mid-height whose flow splits up- and downward, the full port flow.
 
         Returns
         -------
@@ -841,11 +842,14 @@ class ThermalStorage1D:
         does. Both numbers scale linearly with ``dt``.
         """
         T = state.temperatures
-        F_list = self._port_flows(ports)[1]
+        S_list, F_list, _, _, port_nodes, _ = self._port_flows(ports)
+        m_through = self._max_node_throughflow(S_list, F_list, port_nodes)
         fluid = self._fluid_state(T)
         K = self._conduction_coefficients(self._lambda_eff_at(T))
         headspace = self.config.headspace and state.T_headspace is not None
-        cfl, number = self._stability_numbers(dt, F_list, fluid, K, hx_ports, headspace)
+        cfl, number = self._stability_numbers(
+            dt, m_through, fluid, K, hx_ports, headspace
+        )
         n_sub = 1
         if cfl > _CFL_SAFETY:
             n_sub = int(np.ceil(cfl / _CFL_SAFETY))
@@ -853,10 +857,33 @@ class ThermalStorage1D:
             n_sub = int(np.ceil(number / _STABILITY_LIMIT))
         return n_sub
 
+    @staticmethod
+    def _max_node_throughflow(
+        S: list[float], F: list[float], port_nodes: list[int],
+    ) -> float:
+        """
+        Largest mass flow leaving a single node [kg/s].
+
+        A node loses fluid through its lower face (``F[i+1] > 0``), its upper
+        face (``F[i] < 0``) and its outlets (``S[i] < 0``). Between ports this
+        is the interface flow ``|F|``. At a port node the flow can split
+        (inlet at mid-height feeding outlets above and below) or join (outlet
+        at mid-height fed from both sides); the node then exchanges up to
+        twice the largest interface flow.
+        """
+        m_max = max(map(abs, F))
+        for i in port_nodes:
+            upper, lower, s = F[i], F[i + 1], S[i]
+            if upper < 0.0 < lower:          # split: leaves through both faces
+                m_max = max(m_max, lower - upper - min(s, 0.0))
+            elif s < 0.0 and lower < 0.0 < upper:   # join: leaves by the outlet
+                m_max = max(m_max, -s)
+        return m_max
+
     def _stability_numbers(
         self,
         dt: float,
-        F_list: list[float],
+        m_through: float,
         fluid: _FluidState,
         K: list[float],
         hx_ports: list | tuple,
@@ -872,15 +899,15 @@ class ThermalStorage1D:
         step is stable and free of overshoot while that weight is >= 0.
         Returned are
 
-        - the Courant number ``CFL = |F|_max · dt / (ρ_min · A_min · Δz)``
-          (as before: conservative over all interfaces), and
+        - the Courant number ``CFL = m_through · dt / (ρ_min · A_min · Δz)``
+          with the largest flow through a node (:meth:`_max_node_throughflow`;
+          conservative: smallest density and cross-section), and
         - ``CFL + dt · max_i (K_{i-1} + K_i + G_hx,i + G_hs,i) / C_i``.
         """
         cfl = 0.0
-        m_for_cfl = max(map(abs, F_list))
-        if m_for_cfl > 0.0:
+        if m_through > 0.0:
             rho_min = float(np.asarray(fluid.rho).min())
-            cfl = (m_for_cfl / (rho_min * self.A_cross)) * dt / self.dz
+            cfl = (m_through / (rho_min * self.A_cross)) * dt / self.dz
 
         G = [k_above + k_below for k_above, k_below in zip([0.0, *K], [*K, 0.0])]
         for hx in hx_ports:
@@ -1034,8 +1061,9 @@ class ThermalStorage1D:
 
         # --- Stability check (explicit solver) ---
         if cfg.solver == "explicit" and check_stability:
+            m_through = self._max_node_throughflow(S_list, F_list, port_nodes)
             cfl, number = self._stability_numbers(
-                dt, F_list, fluid, K_cond_iface_T, inputs.hx_ports, headspace
+                dt, m_through, fluid, K_cond_iface_T, inputs.hx_ports, headspace
             )
             if number > _STABILITY_LIMIT:
                 warnings.warn(
